@@ -1,0 +1,131 @@
+{
+  "island": {
+    "edge": "top",
+    "pos": 0.5,
+    "screen": 0,
+    "theme": "auto",
+    "hide_fullscreen": false,
+    "hover_expand_ms": 120,
+    "collapse_delay_ms": 320,
+    "exclude_from_capture": false,
+    "blur_fps": 8,
+    "scale": 1,
+    "default_tab": "home",
+    "expand_mode": "hover",
+    "dock_order": [],
+    "pinned": false,
+    "compact_view": "clock",
+    "auto_cycle_s": 30,
+    "passthrough": false
+  },
+  "hotkeys": {
+    "toggle": "Ctrl+Alt+I",
+    "translate": "Ctrl+Alt+J",
+    "clipboard": "Ctrl+Alt+V"
+  },
+  "media": {
+    "auto_show": true,
+    "lyrics": true,
+    "netease_log": true,
+    "priority": [
+      "cloudmusic",
+      "bilibili",
+      "chrome",
+      "zen",
+      "msedge",
+      "firefox"
+    ]
+  },
+  "notify": {
+    "toast_apps": {
+      "QQ": {
+        "name": "QQ",
+        "kind": "qq"
+      },
+      "Weixin": {
+        "name": "微信",
+        "kind": "wechat"
+      }
+    },
+    "flash_processes": {
+      "weixin.exe": {
+        "name": "微信",
+        "kind": "wechat"
+      },
+      "wechat.exe": {
+        "name": "微信",
+        "kind": "wechat"
+      },
+      "qq.exe": {
+        "name": "QQ",
+        "kind": "qq"
+      },
+      "wxwork.exe": {
+        "name": "企业微信",
+        "kind": "wecom"
+      }
+    },
+    "open": {
+      "qq": "",
+      "wechat": "",
+      "wecom": ""
+    }
+  },
+  "stocks": {
+    "watchlist": [
+      "sh000001",
+      "sz399001",
+      "sz399006"
+    ],
+    "interval": 5,
+    "pct_alert": 3,
+    "alerts": {}
+  },
+  "weather": {
+    "api_key": "",
+    "city": "上海",
+    "lat": null,
+    "lon": null,
+    "units": "metric",
+    "lang": "zh_cn",
+    "interval_min": 15,
+    "cities": []
+  },
+  "brightness": {
+    "twinkle": ""
+  },
+  "clash": {
+    "config_dir": "%APPDATA%/io.github.clash-verge-rev.clash-verge-rev",
+    "proxy_port": 7897,
+    "app": ""
+  },
+  "translate": {
+    "api_key": "",
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-flash",
+    "import_from": ""
+  },
+  "apps": {
+    "restore_hotkey": {
+      "weixin.exe": "Ctrl+Alt+W",
+      "wechat.exe": "Ctrl+Alt+W"
+    }
+  },
+  "learn": {
+    "deck": "日语::生词",
+    "ankiconnect_url": "",
+    "auto_sync": false,
+    "screenshot": false,
+    "player_title": "",
+    "source": ""
+  },
+  "clipboard": {
+    "max": 10
+  },
+  "launcher": [
+    {
+      "name": "文件资源管理器",
+      "path": "C:/Windows/explorer.exe"
+    }
+  ]
+}
