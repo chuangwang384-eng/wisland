@@ -91,7 +91,7 @@
   - 拖拽期间岛加锁、刷新推迟，避免松手瞬间被重建回原样。
   - 取不到图标时用「首字母彩色圆角块」兜底；图标抠图失败有 30 秒冷却，不再反复重试。
 - **翻译改造**：
-  - 删除单词本与点词查词界面（`WordRow` / `WordbookView` / `LookupPopup` / 模式切换），并摘掉后台 `LearnService` 接线（否则会在后台一直同步并弹提示，且界面里已无处可关）。
+  - 删除单词本与点词查词界面（`WordRow` / `WordbookView` / `LookupPopup` / 模式切换），并摘掉后台 `LearnService` 接线（否则会在后台一直同步并弹提示，且界面里已无处可关）；随后把已无引用的 `wisland/learn/`、`wisland/ui/lookup.py`、`scripts/download_models.py` 和实时字幕截图 `docs/subtitles.png` 一并从仓库删除，`requirements.txt` 里只被它们用到的 `numpy` / `fugashi` / `unidic-lite` / `genanki` 也一并去掉。
   - 自动识别语言方向：纯英文 → 译成中文，纯中文（含日文假名 / 韩文）→ 译成英文，中英混排 → 页面弹出「译成中文 / 译成英文」让你选，纯数字符号 → 默认译成中文。
   - 翻译页新增方向选择行，可手动指定译成中文或英文。
 - **翻译模型配置引导**（新增）：
@@ -106,10 +106,6 @@
   - `_app_path` 与同名缓存字典冲突，导致读取任务栏直接抛异常、常驻条变空（现在失败会写日志）。
   - 拖完松手时若正好有挂起的刷新，会把刚拖好的顺序重置回原样。
   - 重排时原地 `sort` 改写了调用方传进来的列表。
-
-### 已移除但仍留在仓库里的文件
-
-`wisland/learn/`、`wisland/ui/lookup.py`、`scripts/download_models.py` 已没有任何界面或后台代码调用，保留只是为了不误删历史文件；后续可以整目录删除。
 
 ## 效果图
 
@@ -129,4 +125,4 @@
 
 ---
 
-单词本与查词模块（`wisland/learn/`、`wisland/ui/lookup.py`）移植自 [YishengTranslator-White](https://github.com/kayson-39/YishengTranslator-White)（MIT），当前已不再被界面调用。MIT License.
+早期版本的单词本与查词模块移植自 [YishengTranslator-White](https://github.com/kayson-39/YishengTranslator-White)（MIT），已随本次改动从仓库移除。MIT License.

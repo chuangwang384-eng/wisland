@@ -12,9 +12,3 @@ winrt-Windows.Foundation.Collections
 winrt-Windows.Storage.Streams
 winrt-Windows.Devices.Radios
 winrt-Windows.Devices.Bluetooth
-# wordbook audio clips
-numpy>=1.26,<3
-# word lookup / wordbook / Anki
-fugashi>=1.3,<2
-unidic-lite>=1.0.8,<2
-genanki>=0.13,<1
