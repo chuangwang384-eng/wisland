@@ -31,7 +31,7 @@
 1. 只读环境自检（这一步不要安装任何东西）：
    - 确认系统是 Windows 10/11；
    - Git：git --version（没有就记为缺失项）；
-   - Python：py -0p，要求 3.10 及以上，优先用 3.12 / 3.13（PySide6-Essentials 从 3.12 起有官方 wheel）；
+   - Python：py -0p，要求 3.10 及以上，优先用 3.12 / 3.13（已实测：3.12.10 + PySide6 6.12.0 依赖可全部导入；PySide6-Essentials 6.12.1 对 3.10–3.15 都有官方 wheel）；
    - winget：winget --version（没有的话，安装环节改用官网下载安装包）。
 2. 缺什么先问我再装：把缺失项和将要执行的命令列出来，得到我明确同意后才执行。
    - Git：winget install --id Git.Git -e
@@ -60,7 +60,7 @@
 ```powershell
 git clone https://github.com/chuangwang384-eng/wisland.git D:\wisland
 cd D:\wisland
-py -3.12 -m venv .venv
+py -3.12 -m venv .venv          # 没有 3.12 就换成检测到的 3.10+ 版本，例如 py -3.13
 .\.venv\Scripts\python.exe -m pip install -U pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Start-Process wscript.exe -ArgumentList "$PWD\wisland.vbs"
