@@ -17,6 +17,57 @@
 
 开机自启：右键灵动岛 → 开机自启。
 
+## 一键部署：把这段发给 Agent
+
+不想手动装环境？把下面整段复制给任意 AI Agent（MiniMax Code / Claude Code / Cursor / Codex 等），它会自检环境、按你的批准补装依赖、问你要部署目录、从 GitHub 拉代码，并直接把灵动岛启动起来。
+
+> 这一段是「自然语言指令」，不是一条 shell 命令；Agent 需要有本机终端权限才能执行。
+
+```text
+帮我把 wisland（Windows 液态灵动岛）部署到本机并启动起来。
+仓库：https://github.com/chuangwang384-eng/wisland.git
+严格按下面步骤执行，每一步做完再进入下一步；不要跳步，不要擅自删除或覆盖我已有的文件。
+
+1. 只读环境自检（这一步不要安装任何东西）：
+   - 确认系统是 Windows 10/11；
+   - Git：git --version（没有就记为缺失项）；
+   - Python：py -0p，要求 3.10 及以上，优先用 3.12 / 3.13（PySide6-Essentials 从 3.12 起有官方 wheel）；
+   - winget：winget --version（没有的话，安装环节改用官网下载安装包）。
+2. 缺什么先问我再装：把缺失项和将要执行的命令列出来，得到我明确同意后才执行。
+   - Git：winget install --id Git.Git -e
+   - Python：winget install --id Python.Python.3.12 -e
+   - 需要管理员权限时提前说明；装完提醒我重开一个终端再继续。
+3. 问我要部署目录：让我给一个目标文件夹路径（默认可建议 D:\wisland，路径尽量不要带空格和中文）。
+   - 目录不存在 → git clone https://github.com/chuangwang384-eng/wisland.git "<目录>"
+   - 目录已存在且是这个仓库的克隆 → 先 git -C "<目录>" pull --ff-only 更新；严禁 git reset --hard，严禁覆盖我没提交的改动
+   - 目录已存在但不是本仓库 → 停下来问我，不要擅自删除或覆盖
+4. 装依赖（不要运行 setup.bat：它结尾会阻塞在交互提问上）：
+   - py -3.12 -m venv "<目录>\.venv"（没有 3.12 就用检测到的 3.10+ 版本）
+   - "<目录>\.venv\Scripts\python.exe" -m pip install -U pip
+   - "<目录>\.venv\Scripts\python.exe" -m pip install -r "<目录>\requirements.txt"
+     （PyPI 不通就追加 -i https://pypi.tuna.tsinghua.edu.cn/simple 重试）
+   - 校验："<目录>\.venv\Scripts\python.exe" -c "import PySide6.QtWidgets, httpx, winrt.runtime"
+5. 启动灵动岛：
+   - 先确认是否已经有 wisland 在运行（Get-Process pythonw -ErrorAction SilentlyContinue），避免同时开两个岛；
+   - 启动：Start-Process wscript.exe -ArgumentList "<目录>\wisland.vbs"（等价于双击 wisland.vbs）；
+   - 等 5~10 秒，读 "<目录>\data\wisland.log" 最后 20 行，确认没有报错。
+6. 汇报结果：用了哪个 Python 版本、仓库 commit（git -C "<目录>" rev-parse --short HEAD）、依赖是否装全、灵动岛是否已起来、日志路径；
+   并提醒我 config.json 里可能存了 API Key，不要提交到 Git。
+```
+
+### 手动执行版（不用 Agent）
+
+```powershell
+git clone https://github.com/chuangwang384-eng/wisland.git D:\wisland
+cd D:\wisland
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -U pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Start-Process wscript.exe -ArgumentList "$PWD\wisland.vbs"
+```
+
+> `winget install` 需要管理员权限时请以管理员身份打开 PowerShell；装完 Python 后记得重开终端，否则 `py` 找不到新版本。
+
 ## 功能
 
 - **液态外形**：与屏幕边缘以表面张力相连；按住拖动会拉丝、断开，松手吸附到最近的边缘
