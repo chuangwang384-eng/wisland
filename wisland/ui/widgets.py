@@ -745,6 +745,48 @@ def fmt_time(sec: float) -> str:
     return f"{sec // 60}:{sec % 60:02d}"
 
 
+def draw_github_cat(p: QtGui.QPainter, box: QtCore.QRectF, color: QtGui.QColor):
+    """画一只简笔 Github 猫（矢量）：耳朵 + 头（眼睛镂空）+ 身体 + 尾巴。
+
+    box 是猫的绘制区域（正方形），颜色由调用方给。"""
+    u = box.width()
+
+    def X(v):
+        return box.left() + v * u
+
+    def Y(v):
+        return box.top() + v * u
+
+    head = QtGui.QPainterPath()
+    head.moveTo(X(0.21), Y(0.30))     # 左耳根
+    head.lineTo(X(0.13), Y(0.09))     # 左耳尖
+    head.lineTo(X(0.37), Y(0.22))     # 左耳内
+    head.lineTo(X(0.63), Y(0.22))     # 右耳内
+    head.lineTo(X(0.87), Y(0.09))     # 右耳尖
+    head.lineTo(X(0.79), Y(0.30))     # 右耳根
+    head.quadTo(X(0.85), Y(0.54), X(0.68), Y(0.66))
+    head.quadTo(X(0.50), Y(0.75), X(0.32), Y(0.66))
+    head.quadTo(X(0.15), Y(0.54), X(0.21), Y(0.30))
+    head.closeSubpath()
+    head.addEllipse(QtCore.QRectF(X(0.33), Y(0.38), u * 0.10, u * 0.13))
+    head.addEllipse(QtCore.QRectF(X(0.57), Y(0.38), u * 0.10, u * 0.13))
+    head.setFillRule(Qt.FillRule.OddEvenFill)   # 眼睛落在头上 → 镂空
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(color)
+    p.drawPath(head)
+    body = QtGui.QPainterPath()
+    body.addEllipse(QtCore.QRectF(X(0.27), Y(0.60), u * 0.46, u * 0.34))
+    p.drawPath(body)
+    tail = QtGui.QPainterPath()
+    tail.moveTo(X(0.70), Y(0.88))
+    tail.cubicTo(X(0.97), Y(0.90), X(0.99), Y(0.66), X(0.87), Y(0.58))
+    p.setPen(QtGui.QPen(color, max(1.8, u * 0.08), Qt.PenStyle.SolidLine,
+                         Qt.PenCapStyle.RoundCap))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(tail)
+
+
 def glyph_pixmap(glyph: str, px: int, color: QtGui.QColor) -> QtGui.QPixmap:
     pm = QtGui.QPixmap(px * 2, px * 2)
     pm.fill(Qt.GlobalColor.transparent)

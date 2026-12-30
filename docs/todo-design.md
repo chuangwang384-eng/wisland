@@ -243,16 +243,21 @@ RegisterWindowMessageW 的导入若因此不再使用，一并清理。
 
 | 能力 | 交互 | 落点 |
 | --- | --- | --- |
-| 编辑 | 点标题 → 就地变输入框；回车或失焦保存，Esc 取消 | `TodoRow.start_edit` / `_commit` |
-| 复制 | 悬停时标题右侧出现 ⧉，点它把待办内容写进剪贴板，状态行提示「已复制」 | `TodoRow.copied` → `TodoPage._copy` |
-| 拖拽排序 | 按住标题拖动，行随指针实时重排；松手按新顺序存盘 | `TodoRow.drag_*` → `TodoPage._drag_*` → `TodoService.reorder` |
-| 展开全部 | 状态行右侧「展开全部」；默认 320px，展开后按条目数把岛拉高（上限 520px，超出则回到滚动） | `TodoPage._toggle_expand` / `_apply_height` |
+| 全文显示 | 行高不设上限，文字按宽度折行，行高随内容长 | `TodoRow._fit_height` |
+| 编辑 | 右侧 ✎ → 就地变多行输入框；回车或失焦保存，Esc 取消 | `TodoRow.start_edit` / `_commit` |
+| 复制 | 点文字即复制整条待办，状态行提示「已复制」 | `TodoRow.copied` → `TodoPage._copy` |
+| 删除 | 右侧 🗑 直接删除（不再要求先勾选） | `TodoRow.deleted` → `TodoService.remove` |
+| 拖拽排序 | **只有左侧手柄能拖**：按住手柄拖动，被拖的行跟着指针，其余行用弹簧让位；松手按新顺序存盘 | `TodoRow.drag_*` → `TodoPage._drag_*` → `TodoService.reorder` |
+| 自动高度 | 页面高度跟着条数走：几条待办就把岛拉高几行，**全部直接显示在岛里**；超过约 12 条（列表区 380px）才在列表里滚动 | `TodoPage._apply_height` |
 
 **数据模型没有新字段。** 未完成待办的顺序以 `data/todos.json` 里 items 的排列为准，
 `reorder(ids)` 按新顺序写回；已完成待办仍按完成时间倒序排在后面，不参与拖拽。
 
-**勾选语义的变化**：点圆圈 = 完成 / 取消，点标题 = 编辑，点行内空白仍然算完成。
-（原先是「点整行即完成」；标题区让位给编辑，其余区域保持原行为。）
+**勾选语义的变化**：点圆圈 = 完成 / 取消，点文字 = 复制，右侧 ✎ / 🗑 = 编辑 / 删除。
+（原先是「点整行即完成」；这一轮让整块文字承担「复制」，完成与否交给圆圈。）
+
+**拖拽动画**：被拖的行跟着指针走，其余行按目标顺序用阻尼弹簧让位（`Spring(0, 300, 0.72)`）；
+落位时先 `list.activate()` 让布局生效，再把每行的位移从当前位置滑到 0，落位不会硬跳。
 
 **列表刷新不再重建行控件**：条目没变时只就地更新内容，重建会让正在编辑的那一行被丢掉，
 旧行在真正销毁前还会留在列表里（新旧两行叠着，看着像多了一条空行）。
@@ -268,7 +273,7 @@ RegisterWindowMessageW 的导入若因此不再使用，一并清理。
 | 文件 | 内容 |
 | --- | --- |
 | wisland/services/github.py | `GitHubService`：GitHub 搜索 API 取候选池（一次 100 条，30 分钟有效）→ 随机抽一个；本地收藏夹 `data/github_favorites.json`；简介中文翻译走**独立实例**的 `TranslateService`（不写翻译历史，也不打断用户正在进行的翻译） |
-| wisland/ui/pages/github.py | `GitHubPage`：仓库名 / Star 收藏数 / 中文简介 / 最后更新日期 / 语言 / Fork；地址可点（用系统默认浏览器打开）；「换一个」「收藏」「收藏夹」三个按钮 |
+| wisland/ui/pages/github.py | `GitHubPage`：**矢量猫头**（导航栏与头像方块共用 `draw_github_cat`）/ 仓库名 / Star 收藏数 / **完整的中文简介**（翻译后不再另起一行显示英文原文）/ 最后更新日期 / Fork；右侧两张统计卡（图标居中）；入口是中文的「在 GitHub 中查看」（用系统默认浏览器打开）；「换一个」「收藏」「收藏夹」三个按钮 |
 | wisland/ui/compact.py | 收起态画仓库名 + Star 数，并记录 `repo_rect` |
 | wisland/ui/island.py | 新增 `repo_refresh_requested` 信号与命中判定：点胶囊上的仓库名 = 换一个随机仓库（不展开灵动岛） |
 
@@ -278,3 +283,4 @@ RegisterWindowMessageW 的导入若因此不再使用，一并清理。
 
 **中文简介**：仓库简介是英文，调用 `translate.*` 配置的模型翻成中文；
 没配 Key 或模型没起来就直接显示英文原文，不报错、不阻塞。
+原简介本来就是中文时不再重复翻译，简介完整显示（不截断），页面高度跟着简介长度走。

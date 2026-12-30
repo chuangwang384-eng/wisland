@@ -230,7 +230,10 @@ class NavBar(QtWidgets.QWidget):
             a = 1.0 if active else 0.55 + 0.4 * self.hover[i].x
             p.setFont(icon_font(15))
             p.setPen(theme.pill_text() if active else theme.text(a))
-            p.drawText(QtCore.QRectF(r.x(), r.y(), ICON_W, r.height()), Qt.AlignmentFlag.AlignCenter, glyph)
+            if callable(glyph):        # 图标也可以是自己画的（矢量图）
+                glyph(p, QtCore.QRectF(r.x(), r.y(), ICON_W, r.height()), p.pen().color())
+            else:
+                p.drawText(QtCore.QRectF(r.x(), r.y(), ICON_W, r.height()), Qt.AlignmentFlag.AlignCenter, glyph)
             # 文字：随宽度展开渐显，裁剪在本项矩形内
             extra = self.full_w[i] - ICON_W
             prog = clamp((r.width() - ICON_W) / extra, 0, 1) if extra > 0 else 0
