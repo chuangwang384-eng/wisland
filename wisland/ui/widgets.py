@@ -647,6 +647,7 @@ class LineEdit(QtWidgets.QLineEdit):
 
     def __init__(self, placeholder: str = "", parent=None):
         super().__init__(parent)
+        self._placeholder = placeholder
         self.setPlaceholderText(placeholder)
         self.setProperty("wants_focus", True)
         self.setFixedHeight(32)
@@ -663,6 +664,18 @@ class LineEdit(QtWidgets.QLineEdit):
         pal.setColor(QtGui.QPalette.ColorRole.PlaceholderText, theme.text3())
         self.setPalette(pal)
 
+    def focusInEvent(self, e):
+        # 获得焦点就撤掉占位提示：输入法的组合串是输入法自己画在窗口上的（位置就在
+        # 提示文字那里），此时 Qt 文档仍为空、提示会继续画出来，两段字就叠在一起。
+        super().focusInEvent(e)
+        if self._placeholder and not self.text():
+            self.setPlaceholderText("")
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if self._placeholder and not self.text():
+            self.setPlaceholderText(self._placeholder)
+
     def mousePressEvent(self, e):
         self.focus_wanted.emit()
         super().mousePressEvent(e)
@@ -674,6 +687,7 @@ class TextEdit(QtWidgets.QPlainTextEdit):
 
     def __init__(self, placeholder: str = "", parent=None, px: float = 14):
         super().__init__(parent)
+        self._placeholder = placeholder
         self.setPlaceholderText(placeholder)
         self.setProperty("wants_focus", True)
         self.setFont(ui_font(px))
@@ -691,6 +705,18 @@ class TextEdit(QtWidgets.QPlainTextEdit):
         pal = self.palette()
         pal.setColor(QtGui.QPalette.ColorRole.PlaceholderText, theme.text3())
         self.setPalette(pal)
+
+    def focusInEvent(self, e):
+        # 获得焦点就撤掉占位提示：输入法的组合串是输入法自己画在窗口上的（位置就在
+        # 提示文字那里），此时 Qt 文档仍为空、提示会继续画出来，两段字就叠在一起。
+        super().focusInEvent(e)
+        if self._placeholder and not self.toPlainText():
+            self.setPlaceholderText("")
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if self._placeholder and not self.toPlainText():
+            self.setPlaceholderText(self._placeholder)
 
     def mousePressEvent(self, e):
         self.focus_wanted.emit()

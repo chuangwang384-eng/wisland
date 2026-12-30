@@ -164,19 +164,21 @@ def main():
     from .services.clash import ClashService
     from .services.clipboard import ClipboardService
     from .services.media import MediaService
-    from .services.notify import NotifyService
     from .services.stocks import StockService
     from .services.system import RadioService, WindowService
     from .services.taskbar import TaskbarService
+    from .services.todo import TodoService
     from .services.lyrics import LyricsService
     from .services.translate import TranslateService
-    from .services.weather import WeatherService, weather_glyph
+    from .services.github import GitHubService
     from .ui.island import Island
-    from .ui.pages.home import HomePage, MessagesPage, TaskbarDock
-    from .ui.pages.info import StocksPage, WeatherPage
+    from .ui.pages.home import HomePage, TaskbarDock
+    from .ui.pages.todo import TodoPage
+    from .ui.pages.github import GitHubPage
+    from .ui.pages.info import StocksPage
     from .ui.pages.system import ControlsPage, styled_menu
     from .ui.pages.tools import ClipboardPage, TranslatePage
-    from .ui.theme import KIND_COLORS, THEME_NAMES, G, theme
+    from .ui.theme import THEME_NAMES, G, theme
     from .ui.widgets import glyph_pixmap
 
     theme.set_mode(cfg.get("island.theme", "auto"))
@@ -187,21 +189,20 @@ def main():
     ctx.radio = RadioService()
     ctx.windows = WindowService()
     ctx.taskbar = TaskbarService()
-    ctx.notify = NotifyService()
+    ctx.todo = TodoService()
     ctx.stocks = StockService()
-    ctx.weather = WeatherService()
     ctx.clash = ClashService()
     ctx.translate = TranslateService()
+    # GitHub 简介翻译用独立实例：不写进翻译历史，也不会打断用户正在进行的翻译
+    ctx.github = GitHubService(translator=TranslateService(record_history=False))
     ctx.lyrics = LyricsService()
     ctx.clipboard = ClipboardService()
     # 单词本（Anki）已从翻译页移除：不再创建服务，也就不会再后台自动同步 / 弹提示
     ctx.actions = Actions(ctx)
-    ctx.notify.opener = lambda path: ctx.windows.open_or_focus(path)
-    ctx.notify.notice.connect(lambda t: ctx.island and ctx.island.activity({"glyph": _G().MESSAGE, "title": t}, 5.0))
     ctx.windows.notice.connect(lambda t: ctx.island and ctx.island.activity({"glyph": _G().MESSAGE, "title": t}, 5.0))
     ctx.island = None
 
-    pages = [HomePage(ctx), MessagesPage(ctx), StocksPage(ctx), WeatherPage(ctx), ControlsPage(ctx),
+    pages = [HomePage(ctx), TodoPage(ctx), StocksPage(ctx), GitHubPage(ctx), ControlsPage(ctx),
              ClipboardPage(ctx), TranslatePage(ctx)]
     ctx.pages = {p.key: p for p in pages}
     P = ctx.pages
@@ -240,7 +241,7 @@ def main():
     ctx.lyrics.ready.connect(on_lyrics_ready)
 
     def back_to_view():
-        # 暂停一段时间后回到原来的收起视图（时间天气 / 小形象）
+        # 暂停一段时间后回到原来的收起视图（时间仓库 / 小形象）
         if not compact.playing() and media_st["prev_view"] and compact.view == "music":
             compact.set_view(media_st["prev_view"])
             island._kick()
@@ -313,27 +314,11 @@ def main():
     ctx.clash.updated.connect(on_clash)
 
 
-    # ---------------- 消息提醒 ----------------
-    def on_notified(n):
-        kind = n.get("kind", "other")
-        glyph = {"wecom": G.WECOM, "qq": G.CHAT, "wechat": G.MESSAGE}.get(kind, G.BELL)
-        sub = n.get("sender") or "新消息"
-        compact.pet.react("surprise")
-        P["home"].pet.face.react("surprise")
-        island.activity({"glyph": glyph, "color": KIND_COLORS.get(kind, KIND_COLORS["other"]),
-                         "title": n.get("name", kind), "sub": sub}, 4.0)
-        if P["msg"].active:
-            P["msg"].refresh()
-
-    def on_counts(c):
-        compact.badges = dict(c)
-        island.nav.set_badge("msg", sum(c.values()))
-        if P["msg"].active:
-            P["msg"].refresh()
-        island._kick()
-    ctx.notify.notified.connect(on_notified)
-    ctx.notify.counts_changed.connect(on_counts)
-    island.flash.connect(ctx.notify.on_flash)
+    # ---------------- 待办 ----------------
+    def on_todo_changed():
+        island.nav.set_badge("todo", ctx.todo.undone_count())
+    ctx.todo.changed.connect(on_todo_changed)
+    on_todo_changed()
 
     # ---------------- 股票 ----------------
     ctx.stocks.updated.connect(P["stock"].set_data)
@@ -345,14 +330,13 @@ def main():
                          "sub": a.get("text", ""), "sub_color": col}, 5.0)
     ctx.stocks.alert.connect(on_stock_alert)
 
-    # ---------------- 天气 ----------------
-    def on_weather(d):
-        P["weather"].set_data(d)
-        if d.get("ok") or d.get("temp") is not None:
-            g, fam = weather_glyph(d.get("icon"))
-            compact.weather = (g, f"{round(d.get('temp', 0))}°", fam)
+    # ---------------- GitHub 仓库探索 ----------------
+    def on_repo(d):
+        P["github"].set_repo(d)
+        compact.set_repo(d)
         island._kick()
-    ctx.weather.updated.connect(on_weather)
+    ctx.github.updated.connect(on_repo)
+    island.repo_refresh_requested.connect(lambda: ctx.github.random_repo())
 
     # ---------------- 翻译 ----------------
     ctx.translate.finished.connect(ctx.actions.on_translated)
@@ -376,7 +360,6 @@ def main():
         theme.set_mode(cfg.get("island.theme", "auto"))
         island.register_hotkeys()
         dock.refresh()
-        ctx.weather.refresh()
         island.activity({"glyph": G.CHECK, "title": "配置已重新加载"}, 1.8)
 
     def open_config():
@@ -463,7 +446,7 @@ def main():
     tray.activated.connect(lambda r: island.toggle() if r == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger else None)
     tray.show()
 
-    # ---------------- 收起态：时间天气与小形象每隔几十秒自动轮换 ----------------
+    # ---------------- 收起态：时间仓库与小形象每隔几十秒自动轮换 ----------------
     def auto_cycle():
         if island.expanded or island.passthrough() or compact.view not in ("clock", "pet"):
             return
@@ -486,8 +469,8 @@ def main():
 
     # ---------------- 启动 ----------------
     island.show()
-    for s in (ctx.media, ctx.audio, ctx.brightness, ctx.radio, ctx.windows, ctx.notify, ctx.stocks,
-              ctx.weather, ctx.clash, ctx.translate, ctx.clipboard):
+    for s in (ctx.media, ctx.audio, ctx.brightness, ctx.radio, ctx.windows, ctx.stocks,
+              ctx.clash, ctx.translate, ctx.clipboard, ctx.github):
         try:
             if hasattr(s, "start"):
                 s.start()
@@ -496,8 +479,8 @@ def main():
     fs_timer.start()
 
     def shutdown():
-        for s in (ctx.media, ctx.audio, ctx.brightness, ctx.radio, ctx.notify, ctx.stocks,
-                  ctx.weather, ctx.clash, ctx.translate, ctx.clipboard):
+        for s in (ctx.media, ctx.audio, ctx.brightness, ctx.radio, ctx.stocks,
+                  ctx.clash, ctx.translate, ctx.clipboard):
             try:
                 s.stop()
             except Exception:  # noqa: BLE001

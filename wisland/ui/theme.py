@@ -15,7 +15,6 @@ class G:
     """Segoe Fluent Icons 码位。"""
     HOME = "\uE80F"
     MESSAGE = "\uE8BD"
-    WECOM = "\uE716"      # 企业微信（团队 / 联系人）
     STOCK = "\uEAFC"
     SUN = "\uE706"
     CLOUD = "\uE753"
@@ -50,7 +49,6 @@ class G:
     IMAGE = "\uE91B"
     CHECK = "\uE73E"
     BELL = "\uEA8F"
-    CHAT = "\uE8F2"
     MUSIC = "\uE8D6"
     MONITOR = "\uE7F4"
     TRASH = "\uE74D"
@@ -61,6 +59,9 @@ class G:
     EYE = "\uE890"
     EYE_OFF = "\uED1A"
     SEARCH = "\uE721"
+    GITHUB = "\uE943"     # Code
+    STAR = "\uE734"       # FavoriteStar
+    LIST = "\uE8FD"       # List
 
 
 @lru_cache(maxsize=512)
@@ -77,7 +78,7 @@ def ui_font(px: float, weight: QtGui.QFont.Weight = QtGui.QFont.Weight.Normal, n
     """按 (字号, 字重, 是否数字) 缓存字体族解析结果，返回副本。
 
     QFont 是隐式共享的，拷贝几乎不花时间；而每次重新 setFamilies + 首次绘制都要重新解析字体族。
-    天气 / 股票这类页面一次重绘要设几十次字体，不缓存会把 16 ms 的帧预算吃光。
+    股票 / 翻译这类页面一次重绘要设几十次字体，不缓存会把 16 ms 的帧预算吃光。
     """
     return QtGui.QFont(_ui_font(float(px), weight, bool(num)))
 
@@ -107,7 +108,7 @@ PALETTES = {
         "rim1": (255, 255, 255, 60), "rim2": (255, 255, 255, 14), "outline": (0, 0, 0, 70),
         "menu": ("rgba(36,36,40,240)", "white", "rgba(255,255,255,40)"),
     },
-    # 浅色：玻璃底做得更"实"（不透出身后的深色），文字更深，保证股票 / 天气等小字可读
+    # 浅色：玻璃底做得更"实"（不透出身后的深色），文字更深，保证股票等小字可读
     "light": {
         "dark": False, "text": (16, 18, 24), "t2": 0.74, "t3": 0.56,
         "tint": (238, 240, 245, 205), "card": (255, 255, 255, 150), "hover": (0, 0, 0, 14),
@@ -277,13 +278,5 @@ class Theme(QtCore.QObject):
     def qss_color(self, c: QtGui.QColor) -> str:
         return f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
 
-
-KIND_COLORS = {
-    "qq": QtGui.QColor("#12b7f5"),
-    "wechat": QtGui.QColor("#07c160"),
-    "wecom": QtGui.QColor("#267ef0"),
-    "stock": QtGui.QColor("#ff5a52"),
-    "other": QtGui.QColor("#8e8e93"),
-}
 
 theme = Theme()

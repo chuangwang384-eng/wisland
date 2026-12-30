@@ -1,0 +1,226 @@
+# -*- coding: utf-8 -*-
+"""GitHub 仓库探索：随机抽一个仓库，看它的中文简介、Star 数、最后更新时间。
+
+取数用 GitHub 公开 Search API（免 Key 也能用，但搜索配额只有 10 次/分钟）：
+一次搜索抓 100 个候选仓库存进池子，之后点「换一个」只在池子里随机挑，
+不会点一次发一次请求。config.json → github.token 填个人访问令牌可以提高配额。
+
+收藏：本地 data/github_favorites.json（data/ 不进仓库）。
+
+中文简介：复用 wisland 的翻译服务（config.json → translate.*，本地 Ollama 即可）
+把英文简介翻成中文；没配 Key、模型没起来时直接显示英文原文，不报错。
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import threading
+import time
+
+import httpx
+from PySide6 import QtCore
+
+from wisland.core.bg import run_bg, ui
+from wisland.core.config import DATA_DIR, cfg
+
+API = "https://api.github.com/search/repositories"
+FAV_PATH = DATA_DIR / "github_favorites.json"
+POOL_TTL = 1800.0        # 候选池多久过期（秒）
+POOL_SIZE = 100
+
+
+def fmt_count(n) -> str:
+    """12345 -> 12.3k（Star / Fork 数用）。"""
+    n = int(n or 0)
+    if n >= 10000:
+        return f"{n / 1000:.1f}k".replace(".0k", "k")
+    return str(n)
+
+
+def mostly_cjk(text: str) -> bool:
+    """简介本来就是中文时不用再翻译（省一次模型调用，也免得中英文重复显示）。"""
+    text = (text or "").strip()
+    if not text:
+        return False
+    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    return cjk * 3 >= len(text)
+
+
+class GitHubService(QtCore.QObject):
+    """随机仓库 + 本地收藏夹。
+
+    updated(dict)  抽到仓库时发一次；中文简介翻好后带着 desc_zh 再发一次。
+    failed(str)    拿不到仓库时发一条可读的错误。
+    favorites_changed()  收藏夹变化。
+    """
+
+    updated = QtCore.Signal(dict)
+    failed = QtCore.Signal(str)
+    favorites_changed = QtCore.Signal()
+
+    def __init__(self, translator=None, parent=None):
+        super().__init__(parent)
+        ui(lambda: None)
+        self._translator = translator
+        self._pool: list[dict] = []
+        self._pool_at = 0.0
+        self._busy = False
+        self._cur: dict | None = None
+        self._zh: dict[int, str] = {}      # 翻译请求 id -> 仓库全名
+        self._favs: list[dict] = []
+        self._client: httpx.Client | None = None
+        self._lock = threading.Lock()
+        self._load_favs()
+        if translator is not None:
+            translator.finished.connect(self._on_translated)
+
+    # ---------- 当前仓库 ----------
+    def start(self):
+        """启动时先抽一个仓库，收起态胶囊上就能看到仓库信息。"""
+        self.random_repo()
+
+    def stop(self):
+        pass
+
+    def current(self) -> dict | None:
+        return self._cur
+
+    def random_repo(self):
+        """抽一个随机仓库：池子里还有就直接抽，没了就先联网抓一批候选。"""
+        if self._pool and time.time() - self._pool_at < POOL_TTL:
+            self._pick()
+        elif not self._busy:
+            self._busy = True
+            run_bg(self._fetch_pool, on_done=self._pool_ready, on_error=self._fail)
+
+    def _pick(self):
+        if not self._pool:
+            return
+        cur = (self._cur or {}).get("full_name", "")
+        cand = [r for r in self._pool if r["full_name"] != cur] or self._pool
+        repo = dict(random.choice(cand))
+        repo["desc_zh"] = ""
+        self._cur = repo
+        self.updated.emit(repo)
+        self._translate_desc(repo)
+
+    def _translate_desc(self, repo: dict):
+        """把英文简介翻成中文。翻好后 updated 会再发一次，带着 desc_zh。"""
+        t = self._translator
+        desc = repo.get("desc") or ""
+        if not t or not desc or not t.has_key() or mostly_cjk(desc):
+            return
+        self._zh[t.translate(desc, "zh")] = repo["full_name"]
+
+    def _on_translated(self, rid: int, out: str):
+        name = self._zh.pop(rid, None)
+        if not name or not self._cur or self._cur["full_name"] != name:
+            return                       # 翻译的是上一个仓库，丢掉
+        self._cur["desc_zh"] = out
+        self.updated.emit(self._cur)
+
+    # ---------- 收藏 ----------
+    def favorites(self) -> list[dict]:
+        return list(self._favs)
+
+    def is_favorite(self, full_name: str) -> bool:
+        return any(f.get("full_name") == full_name for f in self._favs)
+
+    def toggle_favorite(self, repo: dict):
+        """收藏 / 取消收藏当前仓库。"""
+        if not repo:
+            return
+        name = repo.get("full_name", "")
+        if self.is_favorite(name):
+            self._favs = [f for f in self._favs if f.get("full_name") != name]
+        else:
+            self._favs.insert(0, {
+                "full_name": name,
+                "url": repo.get("url", ""),
+                "desc": repo.get("desc_zh") or repo.get("desc", ""),
+                "stars": repo.get("stars", 0),
+                "updated": repo.get("updated", ""),
+                "added": time.time(),
+            })
+        self._save_favs()
+        self.favorites_changed.emit()
+
+    def remove_favorite(self, full_name: str):
+        if self.is_favorite(full_name):
+            self._favs = [f for f in self._favs if f.get("full_name") != full_name]
+            self._save_favs()
+            self.favorites_changed.emit()
+
+    def _load_favs(self):
+        try:
+            data = json.loads(FAV_PATH.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return
+        items = data.get("items") if isinstance(data, dict) else data
+        self._favs = [f for f in (items or []) if isinstance(f, dict) and f.get("full_name")]
+
+    def _save_favs(self):
+        try:
+            tmp = FAV_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"items": self._favs}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, FAV_PATH)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ---------- 网络 ----------
+    def _http(self) -> httpx.Client:
+        with self._lock:
+            if self._client is None or self._client.is_closed:
+                self._client = httpx.Client(
+                    timeout=httpx.Timeout(15.0, connect=6.0), follow_redirects=True,
+                    headers={"Accept": "application/vnd.github+json", "User-Agent": "wisland"})
+            return self._client
+
+    def _fetch_pool(self) -> list[dict]:
+        query = str(cfg.get("github.query") or "stars:>100").strip()
+        token = str(cfg.get("github.token") or "").strip()
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        r = self._http().get(API, params={"q": query, "sort": "updated", "order": "desc",
+                                          "per_page": POOL_SIZE}, headers=headers)
+        if r.status_code in (403, 429):
+            raise RuntimeError("GitHub 搜索配额用完了，等几分钟再试（config.json → github.token 可提高配额）")
+        r.raise_for_status()
+        items = (r.json() or {}).get("items") or []
+        return [self._norm(it) for it in items if it.get("full_name")]
+
+    @staticmethod
+    def _norm(it: dict) -> dict:
+        return {
+            "full_name": it.get("full_name") or "",
+            "url": it.get("html_url") or "",
+            "desc": (it.get("description") or "").strip(),
+            "stars": int(it.get("stargazers_count") or 0),
+            "forks": int(it.get("forks_count") or 0),
+            "language": it.get("language") or "",
+            "updated": (it.get("pushed_at") or it.get("updated_at") or "")[:10],
+            "topics": list(it.get("topics") or [])[:4],
+        }
+
+    def _pool_ready(self, items: list[dict]):
+        self._busy = False
+        self._pool = items
+        self._pool_at = time.time()
+        if not items:
+            self.failed.emit("没找到符合条件的仓库，换个搜索条件试试（config.json → github.query）")
+            return
+        self._pick()
+
+    def _fail(self, e: Exception):
+        self._busy = False
+        self.failed.emit(self._friendly(e))
+
+    @staticmethod
+    def _friendly(e: Exception) -> str:
+        if isinstance(e, httpx.TimeoutException):
+            return "连接 GitHub 超时"
+        if isinstance(e, httpx.ConnectError):
+            return "连不上 GitHub，检查网络"
+        if isinstance(e, httpx.HTTPStatusError):
+            return f"GitHub 返回 HTTP {e.response.status_code}"
+        return str(e)[:80]

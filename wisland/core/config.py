@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""配置：项目根目录下的 config.json，缺省值见 DEFAULTS。点号路径读写：cfg.get("weather.city")。"""
+"""配置：项目根目录下的 config.json，缺省值见 DEFAULTS。点号路径读写：cfg.get("github.query")。"""
 from __future__ import annotations
 
 import copy
@@ -31,7 +31,7 @@ DEFAULTS: dict = {
         "expand_mode": "hover",     # hover = 悬停展开 / always = 常驻展开 / never = 保持收起
         "pinned": False,            # 旧版"保持展开"（兼容）
         "compact_view": "clock",    # 收起态视图：clock / pet / music（滚轮切换）
-        "auto_cycle_s": 30,         # 时间天气与小形象自动轮换的间隔（秒），0 = 不轮换
+        "auto_cycle_s": 30,         # 时间仓库与小形象自动轮换的间隔（秒），0 = 不轮换
         "passthrough": False,       # 可穿透：鼠标穿过灵动岛，只响应右键（不影响展开 / 收起）
         "dock_order": [],           # 常驻条（任务栏窗口条）拖拽后的顺序；空 = 跟随系统任务栏
     },
@@ -46,26 +46,6 @@ DEFAULTS: dict = {
         "netease_log": True,         # 读取网易云本地日志获得播放状态与进度（网易云默认不接入系统媒体控件）
         "priority": ["cloudmusic", "bilibili", "chrome", "zen", "msedge", "firefox"],
     },
-    "notify": {
-        # wpndatabase 中的 NotificationHandler.PrimaryId 前缀 -> 显示名 / 类型
-        "toast_apps": {
-            "QQ": {"name": "QQ", "kind": "qq"},
-            "Weixin": {"name": "微信", "kind": "wechat"},
-        },
-        # 任务栏闪烁（FlashWindow）的进程 -> 显示名 / 类型
-        "flash_processes": {
-            "weixin.exe": {"name": "微信", "kind": "wechat"},
-            "wechat.exe": {"name": "微信", "kind": "wechat"},
-            "qq.exe": {"name": "QQ", "kind": "qq"},
-            "wxwork.exe": {"name": "企业微信", "kind": "wecom"},
-        },
-        "open": {
-            # 留空 = 启动时自动探测（运行中的进程 → 注册表 App Paths → 开始菜单快捷方式），找到才写回这里
-            "qq": "",          # 例：E:/qq/QQ.exe
-            "wechat": "",      # 例：C:/Program Files/Tencent/Weixin/Weixin.exe
-            "wecom": "",       # 例：C:/Program Files (x86)/WXWork/WXWork.exe
-        },
-    },
     "stocks": {
         # 自选（腾讯财经代码：sh/sz/bj + 6 位，hk + 5 位，us + 代码）；也可在股票页点 + 搜索添加、右键删除
         "watchlist": ["sh000001", "sz399001", "sz399006"],      # 只支持 A 股（sh / sz / bj）
@@ -73,15 +53,9 @@ DEFAULTS: dict = {
         "pct_alert": 3.0,            # 涨跌幅绝对值超过它时提醒（每只每天每个方向一次）
         "alerts": {},                # {"sh688256": {"above": 1500, "below": 1200}}
     },
-    "weather": {
-        "api_key": "",         # 留空 = 使用 Open-Meteo（免费、无需 Key）；填 OpenWeather Key 则改用 OpenWeather
-        "city": "上海",
-        "lat": None,
-        "lon": None,
-        "units": "metric",
-        "lang": "zh_cn",
-        "interval_min": 15,
-        "cities": [],          # [{"name": "上海", "lat": 31.23, "lon": 121.47}]，第一个显示在收起态
+    "github": {
+        "token": "",           # 可选：GitHub 个人访问令牌，搜索配额从 10 次/分钟提到 30 次/分钟
+        "query": "stars:>100",  # 候选仓库的搜索条件（GitHub 搜索语法）
     },
     "brightness": {"twinkle": ""},   # 留空 = 直接用 DDC/CI / WMI（便携版 Twinkle 每次调用都会弹"安装中"）
     "clash": {
@@ -141,13 +115,8 @@ def _drop_removed(user: dict) -> bool:
             d.pop(key)
             dropped = True
 
-    for key in ("live", "mail"):
+    for key in ("live", "mail", "notify"):
         pop(user, key)
-    notify = user.get("notify")
-    if isinstance(notify, dict):
-        pop(notify.get("toast_apps"), "ThunderbirdToast")
-        pop(notify.get("flash_processes"), "thunderbird.exe")
-        pop(notify.get("open"), "mail")
     return dropped
 
 class Config(QtCore.QObject):

@@ -105,15 +105,17 @@ class TranslateService(QtCore.QObject):
     failed = QtCore.Signal(int, str)
     probe_done = QtCore.Signal(bool, str)          # 配置引导里的「保存并测试」结果
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, record_history: bool = True):
+        """record_history=False：只用它翻一段文字，不写进翻译历史（如 GitHub 仓库简介）。"""
         super().__init__(parent)
         ui(lambda: None)  # 确保 bg 回调 invoker 在主线程创建
+        self._record = record_history
         self._client: httpx.Client | None = None
         self._client_lock = threading.Lock()
         self._seq = 0
         self._current = 0
         self._imported: dict | None = None
-        self.history: list[dict] = self._load_history()
+        self.history: list[dict] = self._load_history() if record_history else []
 
     def start(self):
         pass
@@ -276,7 +278,8 @@ class TranslateService(QtCore.QObject):
             if not out:
                 raise RuntimeError("DeepSeek 未返回译文")
             self.finished.emit(rid, out)
-            ui(lambda: self._add_history(text, out, target))
+            if self._record:
+                ui(lambda: self._add_history(text, out, target))
         except _Cancelled:
             return
         except Exception as e:  # noqa: BLE001

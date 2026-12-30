@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """收起状态的内容（直接画在灵动岛上，不用子控件）。
 
-三种内容，优先级：临时活动 > 正在播放 > 常态（时间 + 天气 + 未读小圆点）。
+三种内容，优先级：临时活动 > 正在播放 > 常态（时间 + 仓库 + 未读小圆点）。
 """
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ import time
 
 from PySide6 import QtCore, QtGui
 
+from ..services.github import fmt_count
 from .anim import clamp, ease_out
-from .theme import KIND_COLORS, G, W, icon_font, theme, ui_font
+from .theme import G, W, icon_font, theme, ui_font
 from .widgets import rounded_pixmap
 
 Qt = QtCore.Qt
@@ -279,12 +280,14 @@ class CompactView:
         self.media: dict = {}
         self.cover: QtGui.QPixmap | None = None
         self.activity: dict | None = None
-        self.badges: dict[str, int] = {}
-        self.weather: tuple | None = None   # (glyph, "18°", font_family)
+        self.repo: dict | None = None       # 收起态显示的仓库（名称 + Star 数）
+        self.repo_name = ""
+        self.repo_w = 0
+        self.repo_rect: QtCore.QRectF | None = None   # 仓库信息区：点它换一个随机仓库
         self.ticker: list[tuple[str, float, float]] = []  # (name, price, pct)
         self._mode = "idle"
         self._mode_t = 0.0
-        # 收起态视图（滚轮切换）：clock = 时间天气，pet = 可爱形象，music = 音乐
+        # 收起态视图（滚轮切换）：clock = 时间 + 仓库，pet = 可爱形象，music = 音乐
         self.views = ["clock", "pet", "music"]
         self.view = "clock"
         self._view_t = -10.0
@@ -336,6 +339,16 @@ class CompactView:
     def set_cover(self, img):
         self.cover = rounded_pixmap(img, 26, 7) if img is not None else None
 
+    def set_repo(self, repo: dict | None):
+        """收起态显示的仓库：名字 + Star 数。点它可以换一个随机仓库。"""
+        self.repo = repo or None
+        self.repo_name = ""
+        self.repo_w = 0
+        if self.repo:
+            fm = QtGui.QFontMetrics(ui_font(12, W.Medium))
+            self.repo_name = fm.elidedText(self.repo.get("full_name", ""), Qt.TextElideMode.ElideRight, 130)
+            self.repo_w = fm.horizontalAdvance(self.repo_name)
+
     def show_activity(self, act: dict, duration: float = 2.4):
         a = dict(act)
         a["until"] = time.monotonic() + duration
@@ -379,7 +392,6 @@ class CompactView:
     # --- 尺寸 ---
     def size_hint(self) -> tuple[float, float]:
         m = self.mode()
-        nb = sum(1 for v in self.badges.values() if v)
         if m == "activity":
             a = self.activity
             t = a.get("type")
@@ -390,11 +402,11 @@ class CompactView:
             return clamp(w + 24, 220, 460), H_ACT
         if m == "media":
             if not self.playing() and not self.media.get("title"):
-                return 190 + nb * 12, H_MEDIA
-            return max(300, self._lyr_w) + 34 + nb * 12, H_MEDIA
+                return 190, H_MEDIA
+            return max(300, self._lyr_w) + 34, H_MEDIA
         if m == "pet":
-            return 150 + nb * 14, H_IDLE
-        w = 150 + (64 if self.weather else 0) + nb * 14
+            return 150, H_IDLE
+        w = 150 + (self.repo_w + 74 if self.repo else 0)
         return w, H_IDLE
 
     # --- 绘制 ---
@@ -409,6 +421,8 @@ class CompactView:
         p.setClipRect(r.adjusted(6, 0, -6, 0), Qt.ClipOperation.IntersectClip)
         if m != "media":
             self.play_rect = None
+        if m != "idle":
+            self.repo_rect = None
         if m == "activity":
             self._paint_activity(p, r, a)
         elif m == "media":
@@ -470,43 +484,34 @@ class CompactView:
         p.translate(-cx, -cy)
         self.pet.paint(p, cx, cy - 1, 1.0, a, self.look, self.near)
         p.restore()
-        x = r.right() - 14
-        self._badges(p, x, cy, a)
-
-    def _badges(self, p, right: float, cy: float, a: float) -> float:
-        x = right
-        for kind in ("wecom", "wechat", "qq"):
-            if self.badges.get(kind):
-                c = QtGui.QColor(KIND_COLORS.get(kind, KIND_COLORS["other"]))
-                c.setAlphaF(a)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(c)
-                p.drawEllipse(QtCore.QPointF(x - 4, cy), 4, 4)
-                x -= 13
-        return x
 
     def _paint_idle(self, p, r, a):
-        cy = r.center().y()
         now = time.localtime()
         p.setFont(ui_font(15, W.DemiBold, num=True))
         p.setPen(theme.text(a))
         txt = time.strftime("%H:%M", now)
         p.drawText(QtCore.QRectF(r.x() + 18, r.y(), 80, r.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, txt)
+        if not self.repo:
+            return
         x = r.right() - 16
-        x = self._badges(p, x, cy, a) - 4
-        if self.weather:
-            glyph, temp = self.weather[0], self.weather[1]
-            fam = self.weather[2] if len(self.weather) > 2 else None
-            p.setFont(ui_font(13, W.Medium, num=True))
-            p.setPen(theme.text2(a))
-            fm = QtGui.QFontMetrics(p.font())
-            tw = fm.horizontalAdvance(temp)
-            p.drawText(QtCore.QRectF(x - tw, r.y(), tw + 2, r.height()), Qt.AlignmentFlag.AlignVCenter, temp)
-            f = icon_font(13)
-            if fam:
-                f.setFamilies([fam, "Segoe Fluent Icons", "Segoe UI Symbol"])
-            p.setFont(f)
-            p.drawText(QtCore.QRectF(x - tw - 22, r.y(), 20, r.height()), Qt.AlignmentFlag.AlignCenter, glyph)
+        # Star（收藏）数
+        p.setFont(ui_font(13, W.Medium, num=True))
+        p.setPen(theme.text2(a))
+        stars = fmt_count(self.repo.get("stars", 0))
+        fm = QtGui.QFontMetrics(p.font())
+        tw = fm.horizontalAdvance(stars)
+        p.drawText(QtCore.QRectF(x - tw, r.y(), tw + 2, r.height()), Qt.AlignmentFlag.AlignVCenter, stars)
+        # 星标
+        p.setFont(icon_font(12))
+        p.setPen(theme.text2(a))
+        gx = x - tw - 20
+        p.drawText(QtCore.QRectF(gx, r.y(), 16, r.height()), Qt.AlignmentFlag.AlignCenter, G.STAR)
+        # 仓库名（弱化）
+        p.setFont(ui_font(12, W.Medium))
+        p.setPen(theme.text3(a))
+        p.drawText(QtCore.QRectF(gx - 16 - self.repo_w, r.y(), self.repo_w, r.height()),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.repo_name)
+        self.repo_rect = QtCore.QRectF(gx - 16 - self.repo_w, r.y(), x + 2 - (gx - 16 - self.repo_w), r.height())
 
     def _paint_media(self, p, r, a):
         cy = r.center().y()
@@ -524,7 +529,7 @@ class CompactView:
             p.drawText(cr, Qt.AlignmentFlag.AlignCenter, G.MUSIC)
         p.setOpacity(1.0)
         # 最右侧：播放 / 暂停键（收起时也能直接点）；左边是音频律动条（跟随系统输出峰值）
-        right = self._badges(p, r.right() - 14, cy, a) - 4 if any(self.badges.values()) else r.right() - 8
+        right = r.right() - 8
         pr = QtCore.QRectF(right - 28, cy - 14, 28, 28)
         self.play_rect = pr
         hov = self.play_hover

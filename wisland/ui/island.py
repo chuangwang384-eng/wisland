@@ -44,7 +44,6 @@ GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_TRANSPARENT = 0x00000020
 WM_HOTKEY = 0x0312
-HSHELL_FLASH = 0x8006
 MOD = {"alt": 0x1, "ctrl": 0x2, "control": 0x2, "shift": 0x4, "win": 0x8}
 MOD_NOREPEAT = 0x4000
 
@@ -55,7 +54,6 @@ user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.GetForegroundWindow.restype = wintypes.HWND
-user32.RegisterWindowMessageW.restype = wintypes.UINT
 
 
 def parse_hotkey(s: str) -> tuple[int, int] | None:
@@ -203,7 +201,6 @@ class _BlankDoubleClick(QtCore.QObject):
 class Island(QtWidgets.QWidget):
     expanded_changed = QtCore.Signal(bool)
     hotkey = QtCore.Signal(str)
-    flash = QtCore.Signal(int)
     wheel_compact = QtCore.Signal(int)
     menu_requested = QtCore.Signal(QtCore.QPoint)
     lock_changed = QtCore.Signal(bool)
@@ -212,6 +209,7 @@ class Island(QtWidgets.QWidget):
     mode_changed = QtCore.Signal(str)
 
     play_pause_requested = QtCore.Signal()      # 收起态音乐视图的播放 / 暂停键
+    repo_refresh_requested = QtCore.Signal()    # 收起态点仓库名：换一个随机仓库
 
     def __init__(self, pages: list, peak_fn=None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
@@ -272,7 +270,6 @@ class Island(QtWidgets.QWidget):
         self._bd_shown = None
         self._bd_prev = None
         self._bd_fade_t0 = 0.0
-        self._shell_msg = 0
         self._dirty = QtCore.QRect()
 
         # ---- 展开内容 ----
@@ -1166,11 +1163,21 @@ class Island(QtWidgets.QWidget):
         return (r is not None and not self.expanded and self.compact.mode() == "media"
                 and r.adjusted(-6, -8, 6, 8).contains(local))
 
+    def _on_repo_area(self, local: QtCore.QPointF) -> bool:
+        """收起态常态视图里点仓库名 = 换一个随机仓库（不展开灵动岛）。"""
+        r = self.compact.repo_rect
+        return (r is not None and not self.expanded and self.compact.mode() == "idle"
+                and r.adjusted(-4, -6, 4, 6).contains(local))
+
     def mouseReleaseEvent(self, e):
         self.lp_timer.stop()
         if self._press is not None and self._on_play_button(e.position()) and self._on_play_button(self._press):
             self._press = self._press_g = None
             self.play_pause_requested.emit()
+            return
+        if self._press is not None and self._on_repo_area(e.position()) and self._on_repo_area(self._press):
+            self._press = self._press_g = None
+            self.repo_refresh_requested.emit()
             return
         if self._press is not None and self.mode == "anchored" and not self.expanded \
                 and self.expand_mode() != "never":
@@ -1324,9 +1331,6 @@ class Island(QtWidgets.QWidget):
         ex = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
         user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE)
         self.apply_capture_mode()
-        if not self._shell_msg:
-            self._shell_msg = user32.RegisterWindowMessageW("SHELLHOOK")
-            user32.RegisterShellHookWindow(hwnd)
         if not self._registered_hotkeys:
             self.register_hotkeys()
         self._apply_passthrough()
@@ -1359,9 +1363,6 @@ class Island(QtWidgets.QWidget):
                 if name:
                     self.hotkey.emit(name)
                     return True, 0
-            elif self._shell_msg and msg.message == self._shell_msg:
-                if int(msg.wParam) == HSHELL_FLASH:
-                    self.flash.emit(int(msg.lParam or 0))
         except Exception:  # noqa: BLE001
             pass
         return False, 0
@@ -1381,10 +1382,6 @@ class Island(QtWidgets.QWidget):
         hwnd = int(self.winId())
         for hid in self._registered_hotkeys:
             user32.UnregisterHotKey(hwnd, hid)
-        try:
-            user32.DeregisterShellHookWindow(hwnd)
-        except Exception:  # noqa: BLE001
-            pass
         self.backdrop.stop()
         self._rhook.remove()
         cfg.save()

@@ -36,41 +36,6 @@
       "firefox"
     ]
   },
-  "notify": {
-    "toast_apps": {
-      "QQ": {
-        "name": "QQ",
-        "kind": "qq"
-      },
-      "Weixin": {
-        "name": "微信",
-        "kind": "wechat"
-      }
-    },
-    "flash_processes": {
-      "weixin.exe": {
-        "name": "微信",
-        "kind": "wechat"
-      },
-      "wechat.exe": {
-        "name": "微信",
-        "kind": "wechat"
-      },
-      "qq.exe": {
-        "name": "QQ",
-        "kind": "qq"
-      },
-      "wxwork.exe": {
-        "name": "企业微信",
-        "kind": "wecom"
-      }
-    },
-    "open": {
-      "qq": "",
-      "wechat": "",
-      "wecom": ""
-    }
-  },
   "stocks": {
     "watchlist": [
       "sh000001",
@@ -81,15 +46,9 @@
     "pct_alert": 3,
     "alerts": {}
   },
-  "weather": {
-    "api_key": "",
-    "city": "上海",
-    "lat": null,
-    "lon": null,
-    "units": "metric",
-    "lang": "zh_cn",
-    "interval_min": 15,
-    "cities": []
+  "github": {
+    "token": "",
+    "query": "stars:>100"
   },
   "brightness": {
     "twinkle": ""
