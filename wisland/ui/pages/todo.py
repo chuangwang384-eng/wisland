@@ -34,9 +34,18 @@ TITLE_W = ROW_W - 46 - (BTN * 2 + 18)
 
 
 class _Edit(TextEdit):
-    """就地编辑用的多行输入框：Esc 取消。"""
+    """就地编辑用的多行输入框：Esc 取消。
+
+    内边距必须是 0：行高只有一行文字那么高，8px 的上下内边距加一条水平滚动条
+    会把视口挤到只剩两三个像素，文字就显示不完整了。
+    """
 
     cancelled = QtCore.Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent=parent, pad="0 6px")
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)   # 自动换行，水平滚动条只会白占高度
+        self.document().setDocumentMargin(0)                                       # 文字与行内绘制的标题左对齐
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
@@ -57,6 +66,7 @@ class TodoRow(Hoverable):
     drag_started = QtCore.Signal(object)
     drag_moved = QtCore.Signal(object, object)     # row, 全局坐标
     drag_ended = QtCore.Signal(object)
+    edit_started = QtCore.Signal(object)
 
     def __init__(self, item: dict, parent=None):
         super().__init__(parent)
@@ -115,13 +125,16 @@ class TodoRow(Hoverable):
 
     # ---------- 编辑 ----------
     def _place_edit(self):
-        """编辑框铺在标题区上：父控件是本行，所以是就地编辑，不会弹独立窗口。"""
+        """编辑框正好铺在标题区上：父控件是本行，所以是就地编辑，不会弹独立窗口。
+
+        左右各留 6px 内边距、宽度与标题区一致，文字起点和换行结果都跟绘制的标题相同。
+        """
         tr = self._title_rect()
-        self._edit.setGeometry(int(tr.left()) - 4, 0, int(tr.width()) + 8, self.height())
+        self._edit.setGeometry(int(tr.left()) - 6, int(tr.y()), int(tr.width()) + 12, int(tr.height()))
 
     def start_edit(self):
         if self._edit is None:
-            self._edit = _Edit(parent=self)   # 父控件 = 本行（TextEdit 第一个位置参数是 placeholder）
+            self._edit = _Edit(self)          # 父控件 = 本行
             self._edit.submit.connect(self._commit)
             self._edit.cancelled.connect(self._cancel)
             self._edit.focus_wanted.connect(self.focus_wanted)
@@ -132,6 +145,12 @@ class TodoRow(Hoverable):
         self._edit.setFocus(Qt.FocusReason.OtherFocusReason)
         self._edit.moveCursor(QtGui.QTextCursor.MoveOperation.Start)
         self.update()
+        self.edit_started.emit(self)       # 页面收到后把别的行的编辑框收掉
+
+    def cancel_edit(self):
+        if self._edit is not None and self._edit.isVisible():
+            self._edit.hide()
+            self.update()
 
     def _commit(self):
         if self._edit is None or not self._edit.isVisible():
@@ -342,6 +361,12 @@ class TodoPage(Page):
             self._place(self._drag_order if self._drag_row else None, animate=False, skip=self._drag_row)
         return super().eventFilter(obj, e)
 
+    def _close_edits(self, row):
+        """同时只留一个编辑框：打开新的一行时把别的行收掉。"""
+        for r in self._rows():
+            if r is not row:
+                r.cancel_edit()
+
     # ---------- 拖拽排序 ----------
     def _cancel_drag(self):
         """拖到一半页面收起 / 鼠标抓取丢了：把悬在半路的行放回槽位。"""
@@ -426,6 +451,7 @@ class TodoPage(Page):
                 row.drag_started.connect(self._drag_start)
                 row.drag_moved.connect(self._drag_move)
                 row.drag_ended.connect(self._drag_end)
+                row.edit_started.connect(self._close_edits)
                 row.show()
                 self._widgets.append(row)
             self._place(animate=False)

@@ -138,7 +138,9 @@ Start-Process wscript.exe -ArgumentList "$PWD\wisland.vbs"
 - 股票页渲染耗时由 4.76 ms 降到 2.03 ms（字体与位图缓存）
 - 「控制」页重排：磁贴与滑块顶对齐，高度按内容自适应，去掉大片空白
 
-> 本仓库为本地版本整体覆盖，未包含上游的安装包脚本（`packaging/`）与测试（`tests/`），请按上文「安装」从源码运行。
+> 本仓库为本地版本整体覆盖，未包含上游的安装包脚本（`packaging/`）与测试，请按上文「安装」从源码运行。
+>
+> 自带 `tests/` 只覆盖纯逻辑（待办排序与重排、GitHub 数字缩写与中文判断、翻译语种粗判），用 `python -m pytest` 跑；`.github/workflows/ci.yml` 在 push / PR 时跑 `compileall` + `pytest`。`pytest` 是开发依赖，不在 `requirements.txt` 里。
 
 ## 效果图
 

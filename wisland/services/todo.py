@@ -103,6 +103,8 @@ class TodoService(QtCore.QObject):
             return
         items = []
         for d in data.get("items", []):
+            if not isinstance(d, dict):        # 手改坏了的条目直接跳过
+                continue
             title = " ".join(str(d.get("title") or "").split())
             if not title:
                 continue

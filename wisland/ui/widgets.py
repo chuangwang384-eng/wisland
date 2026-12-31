@@ -685,8 +685,9 @@ class TextEdit(QtWidgets.QPlainTextEdit):
     focus_wanted = QtCore.Signal()
     submit = QtCore.Signal()
 
-    def __init__(self, placeholder: str = "", parent=None, px: float = 14):
+    def __init__(self, placeholder: str = "", parent=None, px: float = 14, pad: str = "8px 10px"):
         super().__init__(parent)
+        self._pad = pad                 # 行内编辑等窄容器要传更小的内边距
         self._placeholder = placeholder
         self.setPlaceholderText(placeholder)
         self.setProperty("wants_focus", True)
@@ -699,7 +700,7 @@ class TextEdit(QtWidgets.QPlainTextEdit):
     def _style(self):
         self.setStyleSheet(
             f"QPlainTextEdit{{background:{theme.qss_color(theme.card())};border:none;border-radius:16px;"
-            f"padding:8px 10px;color:{theme.qss_color(theme.text())};"
+            f"padding:{self._pad};color:{theme.qss_color(theme.text())};"
             f"selection-background-color:rgba(79,140,255,120)}}"
             "QScrollBar:vertical{width:0}")
         pal = self.palette()
