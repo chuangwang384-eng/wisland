@@ -69,42 +69,6 @@ class Progress(QtWidgets.QWidget, Themed):
             p.drawText(QtCore.QRectF(r.width() - 60, 10, 60, 12), Qt.AlignmentFlag.AlignRight, fmt_time(self.dur))
 
 
-class CoverView(QtWidgets.QWidget):
-    """封面：悬停时轻微放大上浮，并在身后透出封面主色的柔光。"""
-    def __init__(self, size: int, parent=None):
-        super().__init__(parent)
-        self.size_ = size
-        self.pm: QtGui.QPixmap | None = None
-        self.glow = QtGui.QColor(255, 255, 255, 0)
-        self.h = 0.0
-        self.setFixedSize(size + 12, size + 12)
-
-    def set_pixmap(self, pm, glow: QtGui.QColor | None):
-        self.pm = pm
-        self.glow = glow or QtGui.QColor(255, 255, 255, 0)
-        self.update()
-
-    def paintEvent(self, e):
-        p = painter(self)
-        c = QtCore.QRectF(self.rect()).center()
-        s = 1.0 + 0.07 * self.h
-        r = QtCore.QRectF(0, 0, self.size_ * s, self.size_ * s)
-        r.moveCenter(c - QtCore.QPointF(0, 2.5 * self.h))
-        if self.h > 0.01 and self.glow.alpha():
-            g = QtGui.QRadialGradient(r.center() + QtCore.QPointF(0, 6), r.width() * 0.75)
-            col = QtGui.QColor(self.glow)
-            col.setAlpha(round(150 * self.h))
-            g.setColorAt(0, col)
-            col2 = QtGui.QColor(self.glow)
-            col2.setAlpha(0)
-            g.setColorAt(1, col2)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(g)
-            p.drawEllipse(r.adjusted(-8, -4, 8, 14))
-        if self.pm is not None:
-            p.drawPixmap(r.toRect(), self.pm)
-
-
 class CoverTitle(QtWidgets.QWidget):
     """封面在上方居中（正对播放键），标题压在封面下沿、向两侧延伸，但不超出播放卡片。"""
     COVER = 58
@@ -710,7 +674,6 @@ class TaskbarDock(TaskbarStrip):
         QtCore.QTimer.singleShot(500, self._poll)
 
 
-
 class HomePage(Page):
     key, glyph, title, height = "home", G.HOME, "主页", 160
 
@@ -738,5 +701,3 @@ class HomePage(Page):
 
     def set_muted(self, muted: bool):
         self.a_mute.set_on(muted, G.MUTE if muted else G.VOLUME, "已静音" if muted else "静音")
-
-

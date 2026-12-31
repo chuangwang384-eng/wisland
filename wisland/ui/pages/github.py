@@ -24,7 +24,6 @@ TILE = 46          # 仓库头像方块
 CARD_W = 148       # 右侧统计卡宽度
 CARD_H = 78
 LEFT_W = 454       # 左侧文字列宽（约值），用来算简介折行
-DESC_MAX_LINES = 13   # 简介最多显示多少行（再长就省略号收尾，避免岛高得离谱）
 
 
 def _thousands(n) -> str:

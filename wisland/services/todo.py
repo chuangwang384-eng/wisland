@@ -99,6 +99,8 @@ class TodoService(QtCore.QObject):
             data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
             return
+        if not isinstance(data, dict):        # 手改坏了的文件不该让启动崩掉
+            return
         items = []
         for d in data.get("items", []):
             title = " ".join(str(d.get("title") or "").split())
@@ -106,9 +108,12 @@ class TodoService(QtCore.QObject):
                 continue
             items.append({"id": int(d.get("id") or 0), "title": title[:TITLE_MAX], "done": bool(d.get("done")),
                           "created": float(d.get("created") or 0), "done_at": d.get("done_at")})
-        for it in items:
-            it["id"] = self._next_id
-            self._next_id += 1
+        seen = set()
+        for it in items:                     # 保留存盘里的 id（手改文件 / 多开时不会撞号）；坏 id 才重编
+            if it["id"] <= 0 or it["id"] in seen:
+                it["id"] = self._next_id
+            seen.add(it["id"])
+            self._next_id = max(self._next_id, it["id"] + 1)
         self._items = items
 
     def _save(self):

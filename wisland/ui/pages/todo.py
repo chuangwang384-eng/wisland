@@ -110,18 +110,25 @@ class TodoRow(Hoverable):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._fit_height()
+        if self._edit is not None and self._edit.isVisible():
+            self._place_edit()          # 行高/行宽变了，编辑框跟着重新铺
 
     # ---------- 编辑 ----------
+    def _place_edit(self):
+        """编辑框铺在标题区上：父控件是本行，所以是就地编辑，不会弹独立窗口。"""
+        tr = self._title_rect()
+        self._edit.setGeometry(int(tr.left()) - 4, 0, int(tr.width()) + 8, self.height())
+
     def start_edit(self):
         if self._edit is None:
-            self._edit = _Edit()
+            self._edit = _Edit(parent=self)   # 父控件 = 本行（TextEdit 第一个位置参数是 placeholder）
             self._edit.submit.connect(self._commit)
             self._edit.cancelled.connect(self._cancel)
             self._edit.focus_wanted.connect(self.focus_wanted)
         self._edit.setPlainText(self.item["title"])
-        tr = self._title_rect()
-        self._edit.setGeometry(tr.toRect())
+        self._place_edit()
         self._edit.show()
+        self._edit.raise_()
         self._edit.setFocus(Qt.FocusReason.OtherFocusReason)
         self._edit.moveCursor(QtGui.QTextCursor.MoveOperation.Start)
         self.update()

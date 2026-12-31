@@ -1,36 +1,17 @@
 # -*- coding: utf-8 -*-
-"""系统服务：无线电（Wi-Fi / 蓝牙）、窗口列表与激活、性能监控（CPU/内存/GPU/网络/磁盘）。"""
+"""系统服务：无线电（Wi-Fi / 蓝牙）、窗口列表与激活。"""
 from __future__ import annotations
 
 import asyncio
 import ctypes
 import os
-import re
 import threading
-import time
 import traceback
-from collections import deque
 from ctypes import wintypes as W
 
 from PySide6 import QtCore, QtGui
 
-from wisland.core.bg import launch, run_hidden, ui
-
-
-def _decode(data: bytes) -> str:
-    """netsh 等命令输出：先试 UTF-8，再按 OEM 代码页（中文系统为 cp936）。"""
-    if not data:
-        return ""
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        pass
-    for enc in (f"cp{ctypes.windll.kernel32.GetOEMCP()}", "mbcs", "gbk"):
-        try:
-            return data.decode(enc)
-        except Exception:  # noqa: BLE001
-            continue
-    return data.decode("utf-8", "replace")
+from wisland.core.bg import launch, ui
 
 
 # ======================================================================
@@ -196,7 +177,6 @@ _dwm = ctypes.windll.dwmapi
 _shell32 = ctypes.windll.shell32
 
 GWL_STYLE, GWL_EXSTYLE = -16, -20
-WS_VISIBLE = 0x10000000
 WS_MAXIMIZE, WS_CAPTION = 0x01000000, 0x00C00000
 WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE = 0x80, 0x40000, 0x08000000
 GW_OWNER = 4
@@ -701,240 +681,3 @@ class WindowService(QtCore.QObject):
             return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
         except Exception:  # noqa: BLE001
             return False
-
-
-# ======================================================================
-# 性能
-# ======================================================================
-_PDH_FMT_DOUBLE = 0x00000200
-_PDH_MORE_DATA = 0x800007D2
-_PDH_CSTATUS_VALID_DATA, _PDH_CSTATUS_NEW_DATA = 0, 1
-
-
-class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
-    _fields_ = [("CStatus", W.DWORD), ("doubleValue", ctypes.c_double)]
-
-
-class _PDH_FMT_COUNTERVALUE_ITEM_W(ctypes.Structure):
-    _fields_ = [("szName", W.LPWSTR), ("FmtValue", _PDH_FMT_COUNTERVALUE)]
-
-
-class _Pdh:
-    """GPU 计数器（PDH 通配实例）。只在性能线程里使用。"""
-
-    PATHS = {
-        "gpu": r"\GPU Engine(*engtype_3D)\Utilization Percentage",
-        "gpu_mem": r"\GPU Adapter Memory(*)\Dedicated Usage",
-    }
-    READD_S = 30.0
-
-    def __init__(self):
-        try:
-            self.pdh = ctypes.windll.pdh
-        except OSError:
-            self.pdh = None
-        self.query = None
-        self.counters: dict[str, ctypes.c_void_p] = {}
-        self.added_at = 0.0
-        self.primed = False
-
-    def _open(self):
-        p = self.pdh
-        self.close()
-        q = ctypes.c_void_p()
-        if p.PdhOpenQueryW(None, None, ctypes.byref(q)) != 0:
-            return False
-        self.query = q
-        for k, path in self.PATHS.items():
-            c = ctypes.c_void_p()
-            if p.PdhAddEnglishCounterW(q, ctypes.c_wchar_p(path), None, ctypes.byref(c)) == 0:
-                self.counters[k] = c
-        self.added_at = time.monotonic()
-        self.primed = False
-        p.PdhCollectQueryData(q)
-        return bool(self.counters)
-
-    def close(self):
-        if self.query is not None and self.pdh is not None:
-            try:
-                self.pdh.PdhCloseQuery(self.query)
-            except Exception:  # noqa: BLE001
-                pass
-        self.query = None
-        self.counters = {}
-
-    def _array(self, c) -> list[tuple[str, float]]:
-        p = self.pdh
-        size, count = W.DWORD(0), W.DWORD(0)
-        r = p.PdhGetFormattedCounterArrayW(c, _PDH_FMT_DOUBLE, ctypes.byref(size), ctypes.byref(count), None)
-        if (r & 0xFFFFFFFF) != _PDH_MORE_DATA or size.value == 0:
-            return []
-        buf = (ctypes.c_byte * size.value)()
-        r = p.PdhGetFormattedCounterArrayW(c, _PDH_FMT_DOUBLE, ctypes.byref(size), ctypes.byref(count), buf)
-        if r != 0:
-            return []
-        items = ctypes.cast(buf, ctypes.POINTER(_PDH_FMT_COUNTERVALUE_ITEM_W))
-        out = []
-        for i in range(count.value):
-            it = items[i]
-            if it.FmtValue.CStatus in (_PDH_CSTATUS_VALID_DATA, _PDH_CSTATUS_NEW_DATA):
-                out.append((it.szName or "", it.FmtValue.doubleValue))
-        return out
-
-    def sample(self) -> tuple[float | None, float | None]:
-        """-> (gpu_3d_percent, gpu_dedicated_bytes)"""
-        if self.pdh is None:
-            return None, None
-        try:
-            if self.query is None or time.monotonic() - self.added_at > self.READD_S:
-                if not self._open():
-                    return None, None
-                return None, None   # 刚添加的速率计数器需要两次采集
-            if self.pdh.PdhCollectQueryData(self.query) != 0:
-                return None, None
-            gpu = mem = None
-            c = self.counters.get("gpu")
-            if c is not None:
-                per_adapter: dict[str, float] = {}
-                for name, v in self._array(c):
-                    m = re.search(r"luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)", name)
-                    key = m.group(1) if m else ""
-                    per_adapter[key] = per_adapter.get(key, 0.0) + v
-                gpu = max(0.0, min(100.0, max(per_adapter.values()))) if per_adapter else 0.0
-            c = self.counters.get("gpu_mem")
-            if c is not None:
-                vals = self._array(c)
-                mem = sum(v for _, v in vals) if vals else None
-            return gpu, mem
-        except Exception:  # noqa: BLE001
-            traceback.print_exc()
-            self.close()
-            return None, None
-
-
-class PerfService(QtCore.QObject):
-    """updated(dict): {cpu, cpu_per_core:[...], mem_pct, mem_used, mem_total, gpu(None 可),
-    gpu_mem(bytes|None), net_up, net_down, disk_r, disk_w (bytes/s),
-    history: {cpu, mem, gpu, net_up, net_down}（各最近 60 个）}"""
-
-    updated = QtCore.Signal(dict)
-    INTERVAL = 1.0
-    HISTORY = 60
-
-    def __init__(self, parent=None, per_core: bool = True):
-        super().__init__(parent)
-        ui(lambda: None)   # 确保 bg 的 _Invoker 在主线程创建（run_bg 回调依赖它）
-        self.per_core = per_core
-        self.state: dict = {}
-        self.history = {k: deque(maxlen=self.HISTORY) for k in ("cpu", "mem", "gpu", "net_up", "net_down")}
-        self._thread: threading.Thread | None = None
-        self._stop = threading.Event()
-        self._procs: dict[int, object] = {}
-        self._proc_lock = threading.Lock()
-        self._last_gpu = None
-
-    def start(self):
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="wisland-perf", daemon=True)
-        self._thread.start()
-
-    def stop(self):
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=2)
-        self._thread = None
-
-    def _run(self):
-        import psutil
-        pdh = _Pdh()
-        psutil.cpu_percent(None)
-        if self.per_core:
-            psutil.cpu_percent(None, percpu=True)
-        last_t = time.monotonic()
-        net0 = psutil.net_io_counters()
-        try:
-            disk0 = psutil.disk_io_counters()
-        except Exception:  # noqa: BLE001
-            disk0 = None
-        pdh.sample()
-        while not self._stop.wait(self.INTERVAL):
-            try:
-                now = time.monotonic()
-                dt = max(1e-3, now - last_t)
-                last_t = now
-                cpu = psutil.cpu_percent(None)
-                cores = psutil.cpu_percent(None, percpu=True) if self.per_core else []
-                vm = psutil.virtual_memory()
-                net = psutil.net_io_counters()
-                up = max(0.0, (net.bytes_sent - net0.bytes_sent) / dt)
-                down = max(0.0, (net.bytes_recv - net0.bytes_recv) / dt)
-                net0 = net
-                dr = dw = 0.0
-                try:
-                    disk = psutil.disk_io_counters()
-                    if disk and disk0:
-                        dr = max(0.0, (disk.read_bytes - disk0.read_bytes) / dt)
-                        dw = max(0.0, (disk.write_bytes - disk0.write_bytes) / dt)
-                    disk0 = disk
-                except Exception:  # noqa: BLE001
-                    pass
-                gpu, gpu_mem = pdh.sample()
-                if gpu is None:
-                    gpu = self._last_gpu   # 重新添加计数器的那一拍沿用上次
-                else:
-                    self._last_gpu = gpu
-                h = self.history
-                h["cpu"].append(cpu)
-                h["mem"].append(vm.percent)
-                h["gpu"].append(gpu if gpu is not None else 0.0)
-                h["net_up"].append(up)
-                h["net_down"].append(down)
-                st = {"cpu": cpu, "cpu_per_core": cores, "mem_pct": vm.percent,
-                      "mem_used": vm.total - vm.available, "mem_total": vm.total,
-                      "gpu": gpu, "gpu_mem": gpu_mem, "net_up": up, "net_down": down,
-                      "disk_r": dr, "disk_w": dw,
-                      "history": {k: list(v) for k, v in h.items()}}
-                self.state = st
-                self.updated.emit(st)
-            except Exception:  # noqa: BLE001
-                traceback.print_exc()
-        pdh.close()
-
-    def top_processes(self, n: int = 5, by: str = "cpu") -> list[dict]:
-        """[{name, pid, cpu(占总 CPU 的 %), mem(bytes)}]；后台线程调用。
-        首次调用时 CPU 值为 0（需要两次采样），之后为两次调用间的平均值。"""
-        import psutil
-        ncpu = psutil.cpu_count() or 1
-        rows = []
-        with self._proc_lock:
-            seen = set()
-            for p in psutil.process_iter():
-                pid = p.pid
-                if pid == 0:
-                    continue
-                seen.add(pid)
-                proc = self._procs.get(pid)
-                if proc is None:
-                    proc = p
-                    self._procs[pid] = proc
-                    try:
-                        proc.cpu_percent(None)
-                    except Exception:  # noqa: BLE001
-                        pass
-                    continue
-                try:
-                    with proc.oneshot():
-                        c = proc.cpu_percent(None) / ncpu
-                        mem = proc.memory_info().rss
-                        name = proc.name()
-                    rows.append({"name": name, "pid": pid, "cpu": c, "mem": mem})
-                except Exception:  # noqa: BLE001
-                    continue
-            for pid in list(self._procs):
-                if pid not in seen:
-                    del self._procs[pid]
-        key = "mem" if by == "mem" else "cpu"
-        rows.sort(key=lambda r: r[key], reverse=True)
-        return rows[:n]

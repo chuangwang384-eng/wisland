@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import threading
 import time
 
 import httpx
 from PySide6 import QtCore
 
-from wisland.core.bg import launch, run_bg, ui
+from wisland.core.bg import run_bg, ui
 from wisland.core.config import DATA_DIR, cfg, expand
 
 HISTORY_PATH = DATA_DIR / "translate_history.json"

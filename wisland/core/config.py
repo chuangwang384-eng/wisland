@@ -76,14 +76,6 @@ DEFAULTS: dict = {
             "wechat.exe": "Ctrl+Alt+W",
         },
     },
-    "learn": {
-        "deck": "日语::生词",          # Anki 牌组
-        "ankiconnect_url": "",        # 留空 = 本机 127.0.0.1:8765；AnkiConnect Android 填 手机IP:8765
-        "auto_sync": False,           # 加词后 / 每 20 秒自动推送到 Anki（Anki 开着时）
-        "screenshot": False,          # 加词时截取播放器画面作为卡片配图
-        "player_title": "",           # 播放器窗口标题关键字（截图用），如 "Kazumi"
-        "source": "",
-    },
     "clipboard": {"max": 10},      # 只保留最近 10 条（置顶的不计）
     "launcher": [
         {"name": "文件资源管理器", "path": "C:/Windows/explorer.exe"},
@@ -115,7 +107,7 @@ def _drop_removed(user: dict) -> bool:
             d.pop(key)
             dropped = True
 
-    for key in ("live", "mail", "notify"):
+    for key in ("live", "mail", "notify", "learn"):
         pop(user, key)
     return dropped
 

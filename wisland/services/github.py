@@ -3,7 +3,7 @@
 
 取数用 GitHub 公开 Search API（免 Key 也能用，但搜索配额只有 10 次/分钟）：
 一次搜索抓 100 个候选仓库存进池子，之后点「换一个」只在池子里随机挑，
-不会点一次发一次请求。config.json → github.token 填个人访问令牌可以提高配额。
+不会点一次发一次请求；展示过的仓库会被记住，抽干才重抓，重抓时随机翻页与排序。config.json → github.token 填个人访问令牌可以提高配额。
 
 收藏：本地 data/github_favorites.json（data/ 不进仓库）。
 
@@ -28,6 +28,9 @@ API = "https://api.github.com/search/repositories"
 FAV_PATH = DATA_DIR / "github_favorites.json"
 POOL_TTL = 1800.0        # 候选池多久过期（秒）
 POOL_SIZE = 100
+SEEN_MAX = 500           # 记住展示过多少个仓库：没展示过的优先，抽干才重抓
+SORTS = ("stars", "updated", "forks")
+MAX_PAGE = 10            # 搜索 API 最多给 1000 条（10 页 × 100），翻页才有新候选
 
 
 def fmt_count(n) -> str:
@@ -66,6 +69,7 @@ class GitHubService(QtCore.QObject):
         self._pool: list[dict] = []
         self._pool_at = 0.0
         self._busy = False
+        self._seen: set[str] = set()    # 已展示过的仓库全名，避免反复抽到同一个
         self._cur: dict | None = None
         self._zh: dict[int, str] = {}      # 翻译请求 id -> 仓库全名
         self._favs: list[dict] = []
@@ -87,21 +91,35 @@ class GitHubService(QtCore.QObject):
         return self._cur
 
     def random_repo(self):
-        """抽一个随机仓库：池子里还有就直接抽，没了就先联网抓一批候选。"""
-        if self._pool and time.time() - self._pool_at < POOL_TTL:
+        """抽一个没展示过的仓库：池子里还有就直接抽，抽干或过期了再联网抓一批新的。"""
+        if self._busy:
+            return
+        if self._pool and time.time() - self._pool_at < POOL_TTL and self._unseen():
             self._pick()
-        elif not self._busy:
+        else:
             self._busy = True
             run_bg(self._fetch_pool, on_done=self._pool_ready, on_error=self._fail)
+
+    def _unseen(self) -> list[dict]:
+        return [r for r in self._pool if r["full_name"] not in self._seen]
+
+    def _remember(self, name: str):
+        self._seen.add(name)
+        while len(self._seen) > SEEN_MAX:      # 上限：超了随便丢一个，长期运行不会无限增长
+            self._seen.pop()
 
     def _pick(self):
         if not self._pool:
             return
-        cur = (self._cur or {}).get("full_name", "")
-        cand = [r for r in self._pool if r["full_name"] != cur] or self._pool
+        cand = self._unseen()
+        if not cand:                           # 这一批全展示过了：清掉历史重来
+            self._seen.clear()
+            cur = (self._cur or {}).get("full_name", "")
+            cand = [r for r in self._pool if r["full_name"] != cur] or self._pool
         repo = dict(random.choice(cand))
         repo["desc_zh"] = ""
         self._cur = repo
+        self._remember(repo["full_name"])
         self.updated.emit(repo)
         self._translate_desc(repo)
 
@@ -181,12 +199,18 @@ class GitHubService(QtCore.QObject):
         query = str(cfg.get("github.query") or "stars:>100").strip()
         token = str(cfg.get("github.token") or "").strip()
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        r = self._http().get(API, params={"q": query, "sort": "updated", "order": "desc",
-                                          "per_page": POOL_SIZE}, headers=headers)
-        if r.status_code in (403, 429):
-            raise RuntimeError("GitHub 搜索配额用完了，等几分钟再试（config.json → github.token 可提高配额）")
-        r.raise_for_status()
-        items = (r.json() or {}).get("items") or []
+        items: list = []
+        # 每次随机翻页 + 随机排序，重抓的候选池才不会总是同一批；条件太窄翻到空页时退回第 1 页
+        for page in (random.randint(1, MAX_PAGE), 1):
+            r = self._http().get(API, params={"q": query, "sort": random.choice(SORTS),
+                                              "order": random.choice(("desc", "asc")),
+                                              "page": page, "per_page": POOL_SIZE}, headers=headers)
+            if r.status_code in (403, 429):
+                raise RuntimeError("GitHub 搜索配额用完了，等几分钟再试（config.json → github.token 可提高配额）")
+            r.raise_for_status()
+            items = (r.json() or {}).get("items") or []
+            if items or page == 1:
+                break
         return [self._norm(it) for it in items if it.get("full_name")]
 
     @staticmethod

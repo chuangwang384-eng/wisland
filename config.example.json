@@ -70,14 +70,6 @@
       "wechat.exe": "Ctrl+Alt+W"
     }
   },
-  "learn": {
-    "deck": "日语::生词",
-    "ankiconnect_url": "",
-    "auto_sync": false,
-    "screenshot": false,
-    "player_title": "",
-    "source": ""
-  },
   "clipboard": {
     "max": 10
   },

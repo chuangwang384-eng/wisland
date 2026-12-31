@@ -458,7 +458,7 @@ def main():
 
     # ---------------- 全屏时隐藏 ----------------
     def check_fullscreen():
-        if not cfg.get("island.hide_fullscreen", True):
+        if not cfg.get("island.hide_fullscreen", False):
             island.set_fullscreen_hidden(False)
             return
         try:

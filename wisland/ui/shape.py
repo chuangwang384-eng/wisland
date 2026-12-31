@@ -35,10 +35,6 @@ def edge_map(edge: str, line: float):
     return lambda u, v: QPointF(line - v, u)
 
 
-def edge_is_horizontal(edge: str) -> bool:
-    return edge in ("top", "bottom")
-
-
 def edge_corners(edge: str | None) -> tuple[bool, bool, bool, bool]:
     """返回 (tl, tr, br, bl) 哪些角贴着吸附边。"""
     return {
