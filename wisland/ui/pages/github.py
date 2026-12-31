@@ -269,6 +269,8 @@ class GitHubPage(Page):
         self.btn_fav.clicked.connect(self._toggle_fav)
         self.btn_list = PillButton("收藏夹 0", G.LIST, height=30)
         self.btn_list.clicked.connect(self._toggle_list)
+        self.btn_block = PillButton("屏蔽", G.CLOSE, height=30)
+        self.btn_block.clicked.connect(self._toggle_block)
 
         # 收藏夹
         self.sc = ScrollArea()
@@ -280,10 +282,11 @@ class GitHubPage(Page):
         self.sc.setVisible(False)
 
         self.setLayout(vbox(self.detail, (self.sc, 1),
-                            hbox(self.btn_next, self.btn_fav, self.btn_list), spacing=10))
+                            hbox(self.btn_next, self.btn_fav, self.btn_list, self.btn_block), spacing=10))
         ctx.github.updated.connect(self.set_repo)
         ctx.github.failed.connect(self._failed)
         ctx.github.favorites_changed.connect(self._refresh_favs)
+        ctx.github.blocked_changed.connect(self._apply)
         theme.changed.connect(self._apply)
 
     # ---------- 刷新 ----------
@@ -308,6 +311,7 @@ class GitHubPage(Page):
         self.link.set_color(theme.accent)
         cur = self.ctx.github.current() or {}
         self._fav_state(cur.get("full_name", ""))
+        self.btn_block.set_text("已屏蔽" if self.ctx.github.is_blocked(cur) else "屏蔽")
 
     def _apply_height(self):
         """页面高度跟着简介长度走：简介完整显示，岛就跟着长。"""
@@ -331,6 +335,12 @@ class GitHubPage(Page):
             return
         self.ctx.github.toggle_favorite(cur)
         self._fav_state(cur.get("full_name", ""))
+
+    def _toggle_block(self):
+        """拉黑当前仓库的作者；不自动换下一个，点错了可以马上再点一次取消。"""
+        cur = self.ctx.github.current()
+        if cur:
+            self.ctx.github.toggle_block(cur)
 
     def _refresh_favs(self):
         favs = self.ctx.github.favorites()

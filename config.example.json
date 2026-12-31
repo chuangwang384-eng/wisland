@@ -48,7 +48,7 @@
   },
   "github": {
     "token": "",
-    "query": "stars:>100"
+    "query": "stars:>500 fork:false archived:false mirror:false size:>100"
   },
   "brightness": {
     "twinkle": ""

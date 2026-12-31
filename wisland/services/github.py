@@ -6,6 +6,8 @@
 不会点一次发一次请求；展示过的仓库会被记住，抽干才重抓，重抓时随机翻页与排序。config.json → github.token 填个人访问令牌可以提高配额。
 
 收藏：本地 data/github_favorites.json（data/ 不进仓库）。
+屏蔽：点「屏蔽」把作者写进 data/github_blocklist.json，这个作者的仓库不再抽到。
+过滤：搜索条件之外，还用响应里现成的 fork / 归档 / 账龄 / 体积再筛一遍，避开刷星和引流仓库。
 
 中文简介：复用 wisland 的翻译服务（config.json → translate.*，本地 Ollama 即可）
 把英文简介翻成中文；没配 Key、模型没起来时直接显示英文原文，不报错。
@@ -17,6 +19,7 @@ import os
 import random
 import threading
 import time
+from datetime import date, timedelta
 
 import httpx
 from PySide6 import QtCore
@@ -26,7 +29,10 @@ from wisland.core.config import DATA_DIR, cfg
 
 API = "https://api.github.com/search/repositories"
 FAV_PATH = DATA_DIR / "github_favorites.json"
+BLOCK_PATH = DATA_DIR / "github_blocklist.json"
 POOL_TTL = 1800.0        # 候选池多久过期（秒）
+MIN_AGE_DAYS = 180       # 账龄太短（批量注册的号）不要
+MIN_SIZE_KB = 100        # 只有几个文件的空壳仓库不要
 POOL_SIZE = 100
 SEEN_MAX = 500           # 记住展示过多少个仓库：没展示过的优先，抽干才重抓
 SORTS = ("stars", "updated", "forks")
@@ -50,6 +56,19 @@ def mostly_cjk(text: str) -> bool:
     return cjk * 3 >= len(text)
 
 
+def acceptable(repo: dict) -> bool:
+    """客户端兜底过滤：config 里的 query 被人改松了，垃圾仓库也进不了候选池。
+
+    用的是搜索 API 响应里本来就有的字段，不多发一次请求。
+    """
+    if repo.get("fork") or repo.get("archived"):
+        return False
+    if int(repo.get("size") or 0) < MIN_SIZE_KB:
+        return False
+    created = repo.get("created") or ""
+    return bool(created) and created <= (date.today() - timedelta(days=MIN_AGE_DAYS)).isoformat()
+
+
 class GitHubService(QtCore.QObject):
     """随机仓库 + 本地收藏夹。
 
@@ -61,6 +80,7 @@ class GitHubService(QtCore.QObject):
     updated = QtCore.Signal(dict)
     failed = QtCore.Signal(str)
     favorites_changed = QtCore.Signal()
+    blocked_changed = QtCore.Signal()
 
     def __init__(self, translator=None, parent=None):
         super().__init__(parent)
@@ -73,9 +93,11 @@ class GitHubService(QtCore.QObject):
         self._cur: dict | None = None
         self._zh: dict[int, str] = {}      # 翻译请求 id -> 仓库全名
         self._favs: list[dict] = []
+        self._blocked: set[str] = set()   # 拉黑的作者：整个作者的仓库都不再抽
         self._client: httpx.Client | None = None
         self._lock = threading.Lock()
         self._load_favs()
+        self._load_blocked()
         if translator is not None:
             translator.finished.connect(self._on_translated)
 
@@ -101,7 +123,8 @@ class GitHubService(QtCore.QObject):
             run_bg(self._fetch_pool, on_done=self._pool_ready, on_error=self._fail)
 
     def _unseen(self) -> list[dict]:
-        return [r for r in self._pool if r["full_name"] not in self._seen]
+        return [r for r in self._pool
+                if r["full_name"] not in self._seen and r.get("owner", "") not in self._blocked]
 
     def _remember(self, name: str):
         self._seen.add(name)
@@ -115,7 +138,10 @@ class GitHubService(QtCore.QObject):
         if not cand:                           # 这一批全展示过了：清掉历史重来
             self._seen.clear()
             cur = (self._cur or {}).get("full_name", "")
-            cand = [r for r in self._pool if r["full_name"] != cur] or self._pool
+            cand = [r for r in self._unseen() if r["full_name"] != cur] or self._unseen()
+        if not cand:                           # 池子里的全被屏蔽了
+            self.failed.emit("候选仓库全被屏蔽了，清掉 data/github_blocklist.json 里的作者可以恢复")
+            return
         repo = dict(random.choice(cand))
         repo["desc_zh"] = ""
         self._cur = repo
@@ -170,6 +196,38 @@ class GitHubService(QtCore.QObject):
             self._save_favs()
             self.favorites_changed.emit()
 
+    # ---------- 屏蔽 ----------
+    def is_blocked(self, repo: dict | None) -> bool:
+        return bool(repo) and repo.get("owner", "") in self._blocked
+
+    def toggle_block(self, repo: dict | None):
+        """拉黑 / 取消拉黑当前仓库的作者：引流的号往往批量开仓库，只挡一个仓库不够。"""
+        owner = (repo or {}).get("owner", "")
+        if not owner:
+            return
+        if owner in self._blocked:
+            self._blocked.discard(owner)
+        else:
+            self._blocked.add(owner)
+        self._save_blocked()
+        self.blocked_changed.emit()
+
+    def _load_blocked(self):
+        try:
+            data = json.loads(BLOCK_PATH.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return
+        owners = data.get("owners") if isinstance(data, dict) else data
+        self._blocked = {str(o) for o in (owners or [])}
+
+    def _save_blocked(self):
+        try:
+            tmp = BLOCK_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"owners": sorted(self._blocked)}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, BLOCK_PATH)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _load_favs(self):
         try:
             data = json.loads(FAV_PATH.read_text(encoding="utf-8"))
@@ -200,10 +258,11 @@ class GitHubService(QtCore.QObject):
         token = str(cfg.get("github.token") or "").strip()
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         items: list = []
-        # 每次随机翻页 + 随机排序，重抓的候选池才不会总是同一批；条件太窄翻到空页时退回第 1 页
+        # 每次随机翻页 + 随机排序，重抓的候选池才不会总是同一批；条件太窄翻到空页时退回第 1 页。
+        # 只用降序：升序会把刚过线的低星仓库翻出来，那正是刷星和引流最集中的地方
         for page in (random.randint(1, MAX_PAGE), 1):
             r = self._http().get(API, params={"q": query, "sort": random.choice(SORTS),
-                                              "order": random.choice(("desc", "asc")),
+                                              "order": "desc",
                                               "page": page, "per_page": POOL_SIZE}, headers=headers)
             if r.status_code in (403, 429):
                 raise RuntimeError("GitHub 搜索配额用完了，等几分钟再试（config.json → github.token 可提高配额）")
@@ -211,18 +270,29 @@ class GitHubService(QtCore.QObject):
             items = (r.json() or {}).get("items") or []
             if items or page == 1:
                 break
-        return [self._norm(it) for it in items if it.get("full_name")]
+        out = []
+        for it in items:
+            repo = self._norm(it)
+            if repo["full_name"] and acceptable(repo):
+                out.append(repo)
+        return out
 
     @staticmethod
     def _norm(it: dict) -> dict:
+        owner = it.get("owner") or {}
         return {
             "full_name": it.get("full_name") or "",
+            "owner": owner.get("login") or "",
             "url": it.get("html_url") or "",
             "desc": (it.get("description") or "").strip(),
             "stars": int(it.get("stargazers_count") or 0),
             "forks": int(it.get("forks_count") or 0),
             "language": it.get("language") or "",
             "updated": (it.get("pushed_at") or it.get("updated_at") or "")[:10],
+            "created": (it.get("created_at") or "")[:10],
+            "size": int(it.get("size") or 0),
+            "fork": bool(it.get("fork")),
+            "archived": bool(it.get("archived")),
             "topics": list(it.get("topics") or [])[:4],
         }
 
