@@ -102,6 +102,14 @@ def test_bad_log_timestamp_is_dropped(store):
     assert s["log"] == [{"src": "translate", "at": NOW}]
 
 
+@pytest.mark.parametrize("at", [1e15, 1e13])
+def test_out_of_range_log_timestamp_is_dropped(store, at):
+    _write(store, xp=5, log=[{"src": "todo", "at": at}, {"src": "translate", "at": NOW}])
+    s = pet_mod.PetService().snapshot(NOW)
+    assert s["xp"] == 5
+    assert s["log"] == [{"src": "translate", "at": NOW}]
+
+
 def test_save_roundtrip(store):
     svc = pet_mod.PetService()
     svc.feed("translate", NOW)

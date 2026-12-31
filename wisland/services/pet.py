@@ -61,8 +61,13 @@ def _clean_log(raw) -> list[dict]:
             at = float(x.get("at"))
         except (TypeError, ValueError):
             continue
-        if math.isfinite(at):
-            out.append({"src": str(x["src"]), "at": at})
+        if not math.isfinite(at):
+            continue
+        try:
+            time.localtime(at)          # 页面会直接交给 time.localtime，超出平台范围的先丢掉
+        except (OSError, OverflowError, ValueError):
+            continue
+        out.append({"src": str(x["src"]), "at": at})
     return out[:LOG_MAX]
 
 

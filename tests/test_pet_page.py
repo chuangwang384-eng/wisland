@@ -45,3 +45,11 @@ def test_page_survives_bad_log_timestamp(ctx, tmp_path):
     page = PetPage(SimpleNamespace(pet=pet_mod.PetService()))
     assert page.xp_label.text() == "经验 5 / 15"
     assert [r.text() for r in page.log_rows] == [""] * 5
+
+
+def test_page_survives_out_of_range_log_timestamp(ctx, tmp_path):
+    (tmp_path / "pet.json").write_text(
+        json.dumps({"xp": 5, "log": [{"src": "todo", "at": 1e15}]}), encoding="utf-8")
+    page = PetPage(SimpleNamespace(pet=pet_mod.PetService()))
+    assert page.xp_label.text() == "经验 5 / 15"
+    assert [r.text() for r in page.log_rows] == [""] * 5
