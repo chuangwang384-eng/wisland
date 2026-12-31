@@ -51,6 +51,8 @@ class PetFace:
         self._t = time.monotonic()
         self.spread = 0.0          # 被按压时两眼额外分开的距离（s=1 时的像素）
         self.tilt = 0.0            # 被按压时每只眼向外倾斜的角度
+        self.stage = 1          # 0 幼年 / 1 少年 / 2 成年（由 app 按宠物服务状态设置）
+        self.wilt = False       # 饱食度低于阈值：困倦 + 整体压暗
 
     # ---------- 事件 ----------
     def react(self, kind: str = "surprise"):
@@ -94,7 +96,7 @@ class PetFace:
         self.ey.to(ty)
         self.lh.to({"happy": 1, "laugh": 1, "shy": 0.55, "wink": 1}.get(m, 0) if m != "wink" else 0)
         self.rh.to({"happy": 1, "laugh": 1, "shy": 0.55, "wink": 1}.get(m, 0))
-        self.tired.to(0.55 if (now - self.last_attention > 60 and m == "default") else 0.0)
+        self.tired.to(0.85 if self.wilt else (0.55 if (now - self.last_attention > 60 and m == "default") else 0.0))
         self.wide.to({"star": 0.3, "surprise": 0.35}.get(m, 0.0))
         self.morph.to(1.0 if m in ("love", "squint", "pout") else 0.0)
         self.blush.to({"shy": 1.0, "love": 0.8, "happy": 0.5, "laugh": 0.6, "wink": 0.5}.get(m, 0.0))
@@ -135,6 +137,11 @@ class PetFace:
               look: QtCore.QPointF, near: bool):
         b = self._step(look, near, s)
         m = getattr(self, "_m", "default")
+        stage = max(0, min(2, int(self.stage)))
+        s = s * (0.8, 1.0, 1.1)[stage]
+        if stage == 2:
+            cy += 3.0 * s                       # 成年有耳朵：整体下移，别顶出 34px 高的胶囊
+        a = a * (0.6 if self.wilt else 1.0)      # 变蔫：整体压暗
         now = time.monotonic()
         tired = clamp(self.tired.x, 0, 1)
         wide = clamp(self.wide.x, -0.3, 1.0)
@@ -142,9 +149,22 @@ class PetFace:
         lx, ly = self.ex.x, self.ey.x
         bounce = math.sin(now * 16) * 1.6 * s if m == "laugh" else 0.0
         base_w, base_h, gap = 11.0 * s, 15.0 * s, 15.0 * s
+        if stage == 0:                          # 幼年：眼睛更圆、靠得更近
+            base_w, base_h, gap = 11.0 * s, 12.0 * s, 12.0 * s
         eye_col = theme.text(0.95 * a)
         glow_col = QtGui.QColor(theme.on_color()) if theme.dark else QtGui.QColor(0, 0, 0, 0)
         pink = QtGui.QColor(255, 92, 138)
+        if stage == 2:                          # 成年：一对小尖耳朵
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(theme.text(0.95 * a))
+            for side in (-1, 1):
+                ex = cx + side * 12.0 * s
+                ear = QtGui.QPainterPath()
+                ear.moveTo(ex - 4.5 * s, cy - 8.5 * s)
+                ear.lineTo(ex, cy - 15.0 * s)
+                ear.lineTo(ex + 4.5 * s, cy - 8.5 * s)
+                ear.closeSubpath()
+                p.drawPath(ear)
         centers = []
         for side in (-1, 1):
             p.save()
@@ -197,7 +217,7 @@ class PetFace:
                     path.lineTo(ex - d * k, ey + k)
                     p.drawPath(path)
                     continue
-                rad = min(w, r.height()) * 0.42
+                rad = min(w, r.height()) * (0.5 if stage == 0 else 0.42)
                 eye = QtGui.QPainterPath()
                 eye.addRoundedRect(r, rad, rad)
                 if tired > 0.01:
