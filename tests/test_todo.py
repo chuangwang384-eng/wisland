@@ -125,3 +125,20 @@ def test_save_roundtrip(store):
     svc.reorder([svc.items()[1]["id"], svc.items()[0]["id"]])
     again = todo_mod.TodoService()
     assert [i["title"] for i in again.items()] == [i["title"] for i in svc.items()]
+
+
+def test_completed_fires_only_on_checking(store):
+    svc = todo_mod.TodoService()
+    svc.add("甲")
+    hits = []
+    svc.completed.connect(lambda: hits.append(1))
+    iid = svc.items()[0]["id"]
+
+    svc.toggle(iid)                 # 勾掉：发一次
+    assert len(hits) == 1
+    svc.toggle(iid)                 # 取消勾选：不发
+    assert len(hits) == 1
+    svc.toggle(iid)                 # 再勾一次：再发一次
+    assert len(hits) == 2
+    svc.remove(iid)                 # 删除：不发
+    assert len(hits) == 2

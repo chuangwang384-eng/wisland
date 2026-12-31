@@ -24,6 +24,7 @@ TITLE_MAX = 200
 
 class TodoService(QtCore.QObject):
     changed = QtCore.Signal()
+    completed = QtCore.Signal()      # 勾掉一条待办的那一刻（取消勾选、删除都不发）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -58,6 +59,8 @@ class TodoService(QtCore.QObject):
                 it["done"] = not it["done"]
                 it["done_at"] = time.time() if it["done"] else None
                 self._save()
+                if it["done"]:
+                    self.completed.emit()
                 return
 
     def update_title(self, id: int, title: str) -> bool:
