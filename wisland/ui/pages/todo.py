@@ -11,7 +11,9 @@
 """
 from __future__ import annotations
 
-from PySide6 import QtCore, QtGui, QtWidgets
+import time
+
+from PySide6 import QtCore, QtGui
 
 from ..anim import Spring
 from ..theme import G, icon_font, theme, ui_font
@@ -23,6 +25,8 @@ Qt = QtCore.Qt
 ROW_MIN_H = 32        # 行高下限
 SPACING = 2           # 行间距
 LIST_MAX = 380        # 列表区最大高度，超过就在列表里滚动
+LIST_L, LIST_T, LIST_R, LIST_B = 4, 2, 4, 4   # 列表区内边距
+SPRING_K, SPRING_RATIO = 300, 0.72            # 让位弹簧：偏硬、略欠阻尼
 HANDLE_W = 16         # 左侧拖拽手柄
 BTN = 18              # 右侧按钮
 ROW_W = 600           # 行宽（约值），用来算文字折行
@@ -63,8 +67,6 @@ class TodoRow(Hoverable):
         self._dragging = False
         self._grab = 0.0             # 按下点在行内的 y 偏移
         self.dragging = False
-        self._dy = Spring(0.0, 300, 0.72, 0.05)   # 拖动时的位移
-        self._dy_timer = QtCore.QTimer(self, interval=16, timeout=self._step_dy)
         self._edit: _Edit | None = None
         self._fit_height()
 
@@ -108,26 +110,6 @@ class TodoRow(Hoverable):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._fit_height()
-
-    # ---------- 位移（拖动动画） ----------
-    def dy_now(self) -> float:
-        return self._dy.x
-
-    def set_dy(self, v: float, animate: bool = True):
-        if not animate:
-            self._dy.snap(v)
-        else:
-            self._dy.to(v)
-        if not self._dy_timer.isActive():
-            self._dy_timer.start()
-        self.update()
-
-    def _step_dy(self):
-        self._dy.step(1 / 30)
-        if self._dy.rest:
-            self._dy.snap(self._dy.target)
-            self._dy_timer.stop()
-        self.update()
 
     # ---------- 编辑 ----------
     def start_edit(self):
@@ -202,7 +184,6 @@ class TodoRow(Hoverable):
     def paintEvent(self, e):
         p = painter(self)
         p.save()
-        p.translate(0, self._dy.x)          # 拖动位移
         r = QtCore.QRectF(self.rect())
         done = self.item["done"]
         hot = self._hover.x
@@ -257,14 +238,15 @@ class TodoPage(Page):
         self._dirty = True
         self._drag_row = None
         self._drag_order: list[TodoRow] = []
+        self._widgets: list[TodoRow] = []            # 当前顺序（= 服务端顺序）
+        self._springs: dict[TodoRow, Spring] = {}    # 每行一个 y 弹簧，页面单一定时器推进
+        self._last = time.perf_counter()
+        self._timer = QtCore.QTimer(self, interval=16, timeout=self._tick)
         self.add_edit = LineEdit("今天要做什么？回车添加")
         self.add_edit.focus_wanted.connect(self.want_focus)
         self.add_edit.returnPressed.connect(self._add)
         self.sc = ScrollArea()
-        self.list = QtWidgets.QVBoxLayout(self.sc.inner)
-        self.list.setContentsMargins(4, 2, 4, 4)
-        self.list.setSpacing(SPACING)
-        self.list.addStretch(1)
+        self.sc.inner.installEventFilter(self)       # 宽度变了要重新摆行
         self.state = Label("", 11, level=3)
         self.clear_btn = PillButton("清空已完成", G.TRASH, height=26)
         self.clear_btn.clicked.connect(lambda: ctx.todo.clear_done())
@@ -295,67 +277,113 @@ class TodoPage(Page):
         if self.active:
             self.refresh()
 
-    # ---------- 拖拽排序 ----------
+    # ---------- 摆位 ----------
     def _rows(self) -> list[TodoRow]:
-        out = []
-        for i in range(self.list.count()):
-            w = self.list.itemAt(i).widget()
-            if isinstance(w, TodoRow):
-                out.append(w)
-        return out
+        return list(self._widgets)
+
+    def _place(self, order: list[TodoRow] | None = None, animate: bool = True,
+               skip: TodoRow | None = None):
+        """按 order 排行：animate 时每行从当前真实位置滑到新槽位，skip 那行交给指针。
+
+        行是真的 move() 过去的 —— 靠自绘平移会被控件自身的 rect 裁掉，卡片直接消失。
+        """
+        order = self._widgets if order is None else order
+        x = LIST_L
+        w = max(40, self.sc.inner.width() - LIST_L - LIST_R)
+        y = LIST_T
+        for r in order:
+            s = self._springs.get(r)
+            if s is None:
+                s = self._springs[r] = Spring(float(r.y()), SPRING_K, SPRING_RATIO, 0.05)
+            s.x = float(r.y())          # 弹簧以真实几何为准（被拖过的行弹簧已经过期）
+            r.setGeometry(x, r.y(), w, r.height())
+            if r is not skip:
+                if animate:
+                    s.to(y)
+                else:
+                    s.snap(y)
+                    r.move(x, y)
+            y += r.height() + SPACING
+        self.sc.inner.setMinimumHeight(y - SPACING + LIST_B)
+        if animate:
+            self._kick()
+
+    def _kick(self):
+        if not self._timer.isActive():
+            self._last = time.perf_counter()
+            self._timer.start()
+
+    def _tick(self):
+        now = time.perf_counter()
+        dt = min(0.05, now - self._last)     # 真实帧间隔，卡顿后不跳一大步
+        self._last = now
+        busy = False
+        for r, s in self._springs.items():
+            if r is self._drag_row:          # 拖着的行归指针管，弹簧别抢
+                continue
+            s.step(dt)
+            if s.rest:
+                s.snap(s.target)
+            else:
+                busy = True
+            r.move(r.x(), round(s.x))
+        if not busy:
+            self._timer.stop()
+
+    def eventFilter(self, obj, e):
+        if obj is self.sc.inner and e.type() == QtCore.QEvent.Type.Resize:
+            self._place(self._drag_order if self._drag_row else None, animate=False, skip=self._drag_row)
+        return super().eventFilter(obj, e)
+
+    # ---------- 拖拽排序 ----------
+    def _cancel_drag(self):
+        """拖到一半页面收起 / 鼠标抓取丢了：把悬在半路的行放回槽位。"""
+        row, self._drag_row = self._drag_row, None
+        self._drag_order = []
+        if row is None:
+            return
+        row.dragging = False
+        self._place(animate=True)
 
     def _drag_start(self, row):
+        self._cancel_drag()             # 上一次拖动没正常收尾就先归位
         self._drag_row = row
         row.dragging = True
-        self._drag_order = self._rows()
+        row.raise_()                    # 拖着的行画在最上面，不被让位的行盖住
+        self._drag_order = list(self._widgets)
 
     def _drag_move(self, row, gpos):
         if self._drag_row is not row:
             return
-        rows = self._rows()
         pos = self.sc.inner.mapFromGlobal(gpos)
-        # 目标位置：光标落在哪一行之前
-        idx = len(rows)
-        for i, r in enumerate(rows):
-            if pos.y() < r.y() + r.height() / 2:
+        order = self._drag_order or list(self._widgets)
+        # 插入位按「当前目标布局」（含被拖行的占位）算：占位在哪，别的行就往哪让
+        idx, y = len(order), LIST_T
+        for i, r in enumerate(order):
+            if pos.y() < y + r.height() / 2:
                 idx = i
                 break
-        order = [r for r in rows if r is not row]
-        order.insert(idx, row)
-        self._drag_order = order
-        # 拖动的那行跟着光标
-        row.set_dy(pos.y() - row._grab - row.y())
-        # 其余的行按目标顺序让位
-        cur = {}
-        y = 0
-        for r in rows:
-            cur[id(r)] = y
             y += r.height() + SPACING
-        ny = 0
-        for r in order:
-            if r is not row:
-                r.set_dy(ny - cur[id(r)])
-            ny += r.height() + SPACING
+        # 摘掉被拖行再插回去：它在前面时下标要补回一格，否则往下拖会多跳一格
+        cur = order.index(row)
+        others = [r for r in order if r is not row]
+        others.insert(idx - 1 if idx > cur else idx, row)
+        self._drag_order = others
+        top = self.sc.verticalScrollBar().value()          # 可视区在列表坐标里的上沿
+        lo, hi = top, max(top, top + self.sc.viewport().height() - row.height())
+        row.move(row.x(), round(min(max(pos.y() - row._grab, lo), hi)))   # 1:1 跟手，夹在可视区内不被裁
+        self._place(self._drag_order, animate=True, skip=row)
 
     def _drag_end(self, row):
         if self._drag_row is not row:
             return
         self._drag_row = None
         row.dragging = False
-        order = self._drag_order or self._rows()
-        # 提交顺序 → 服务端存盘 → changed → refresh() 里顺滑重排
-        self.ctx.todo.reorder([r.item["id"] for r in order])
-
-    def _reorder_rows(self, order: list[TodoRow]):
-        """按新顺序摆好行，并让每一行从当前位置滑到新位置。"""
-        vis = {id(r): r.y() + r.dy_now() for r in self._rows()}
-        for r in order:
-            self.list.removeWidget(r)
-        for r in order:
-            self.list.insertWidget(self.list.count() - 1, r)
-        self.list.activate()          # 立刻生效，否则读到的还是旧坐标
-        for r in order:
-            r.set_dy(vis.get(id(r), r.y()) - r.y())
+        order = self._drag_order or self._widgets
+        self._drag_order = []
+        self._widgets = order
+        self.ctx.todo.reorder([r.item["id"] for r in order])   # 存盘 → changed → refresh()
+        self._place(animate=True)                              # 顺序没变时也要落位
 
     # ---------- 刷新 ----------
     def refresh(self):
@@ -370,22 +398,18 @@ class TodoPage(Page):
             order = [by_id[i] for i in new_ids]
             for r, item in zip(order, items):
                 r.set_item(item)
-            if [id(r) for r in order] != [id(r) for r in rows]:
-                self._reorder_rows(order)
+            self._widgets = order
+            self._place(animate=True)
         else:
-            for r in rows:                     # 先隐藏再脱离布局，否则旧行会留在列表里当残影
+            self._drag_row, self._drag_order = None, []   # 行要重建了，拖动状态一并清掉
+            for r in rows:                     # 先隐藏再脱离，否则旧行会留在列表里当残影
                 r.hide()
                 r.setParent(None)
                 r.deleteLater()
-            while self.list.count() > 1:      # 末尾那个 addStretch 保留
-                it = self.list.takeAt(0)
-                w = it.widget()
-                if w:
-                    w.hide()
-                    w.setParent(None)
-                    w.deleteLater()
+            self._widgets = []
+            self._springs.clear()
             for item in items:
-                row = TodoRow(item)
+                row = TodoRow(item, self.sc.inner)
                 iid = item["id"]
                 row.toggled.connect(lambda iid=iid: self.ctx.todo.toggle(iid))
                 row.deleted.connect(lambda iid=iid: self.ctx.todo.remove(iid))
@@ -395,7 +419,9 @@ class TodoPage(Page):
                 row.drag_started.connect(self._drag_start)
                 row.drag_moved.connect(self._drag_move)
                 row.drag_ended.connect(self._drag_end)
-                self.list.insertWidget(self.list.count() - 1, row)
+                row.show()
+                self._widgets.append(row)
+            self._place(animate=False)
         self._state_text()
         self.clear_btn.setVisible(any(i["done"] for i in items))
         self._apply_height()
@@ -419,3 +445,7 @@ class TodoPage(Page):
         super().on_show()
         if self._dirty:
             self.refresh()
+
+    def on_hide(self):
+        self._cancel_drag()             # 收起灵动岛时别把行留在半路
+        super().on_hide()
