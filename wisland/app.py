@@ -341,6 +341,54 @@ def main():
     ctx.github.updated.connect(on_repo)
     island.repo_refresh_requested.connect(lambda: ctx.github.random_repo())
 
+    # ---------------- 宠物：靠用其他功能喂养 ----------------
+    def feed(src: str):
+        ctx.pet.feed(src)
+        if not island.expanded:                    # 展开时页面自己会刷新，不弹气泡
+            s = ctx.pet.snapshot()
+            island.activity({"glyph": G.STAR, "title": f"{s['name']}吃饱了",
+                             "sub": SRC_NAMES.get(src, "")}, 2.0)
+        island._kick()
+
+    def sync_pet():
+        s = ctx.pet.snapshot()
+        compact.pet.stage = s["stage"]
+        compact.pet.wilt = s["wilted"]
+        P["pet"].refresh()
+        island._kick()
+
+    ctx.todo.completed.connect(lambda: feed("todo"))
+    ctx.translate.finished.connect(lambda rid, out: feed("translate"))
+    ctx.github.favorites_changed.connect(lambda: feed("favorite"))
+    ctx.github.blocked_changed.connect(lambda: feed("block"))
+    ctx.pet.changed.connect(sync_pet)
+    sync_pet()
+
+    # 岛上停留：用 expanded_changed 精确累计展开秒数（只看每分钟采样会丢掉不足一分钟的展开），
+    # 满 10 分钟喂一次；每分钟顺带同步一次，让衰减造成的变蔫能自己显现
+    stay = {"sec": 0.0, "since": None}
+    stay_timer = QtCore.QTimer(app, interval=60_000)
+
+    def on_expanded(on: bool):
+        if on:
+            stay["since"] = time.monotonic()
+        elif stay["since"] is not None:
+            stay["sec"] += time.monotonic() - stay["since"]
+            stay["since"] = None
+
+    def on_stay_tick():
+        if stay["since"] is not None:
+            stay["sec"] += time.monotonic() - stay["since"]
+            stay["since"] = time.monotonic()
+        if stay["sec"] >= 600.0:
+            stay["sec"] = 0.0
+            feed("stay")
+        sync_pet()
+
+    island.expanded_changed.connect(on_expanded)
+    stay_timer.timeout.connect(on_stay_tick)
+    stay_timer.start()
+
     # ---------------- 翻译 ----------------
     ctx.translate.finished.connect(ctx.actions.on_translated)
     ctx.translate.failed.connect(ctx.actions.on_trans_failed)
