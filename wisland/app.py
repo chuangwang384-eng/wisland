@@ -171,10 +171,12 @@ def main():
     from .services.lyrics import LyricsService
     from .services.translate import TranslateService
     from .services.github import GitHubService
+    from .services.pet import SRC_NAMES, PetService
     from .ui.island import Island
     from .ui.pages.home import HomePage, TaskbarDock
     from .ui.pages.todo import TodoPage
     from .ui.pages.github import GitHubPage
+    from .ui.pages.pet import PetPage
     from .ui.pages.info import StocksPage
     from .ui.pages.system import ControlsPage, styled_menu
     from .ui.pages.tools import ClipboardPage, TranslatePage
@@ -195,6 +197,7 @@ def main():
     ctx.translate = TranslateService()
     # GitHub 简介翻译用独立实例：不写进翻译历史，也不会打断用户正在进行的翻译
     ctx.github = GitHubService(translator=TranslateService(record_history=False))
+    ctx.pet = PetService()
     ctx.lyrics = LyricsService()
     ctx.clipboard = ClipboardService()
     # 单词本（Anki）已从翻译页移除：不再创建服务，也就不会再后台自动同步 / 弹提示
@@ -202,8 +205,8 @@ def main():
     ctx.windows.notice.connect(lambda t: ctx.island and ctx.island.activity({"glyph": _G().MESSAGE, "title": t}, 5.0))
     ctx.island = None
 
-    pages = [HomePage(ctx), TodoPage(ctx), StocksPage(ctx), GitHubPage(ctx), ControlsPage(ctx),
-             ClipboardPage(ctx), TranslatePage(ctx)]
+    pages = [HomePage(ctx), TodoPage(ctx), PetPage(ctx), StocksPage(ctx), GitHubPage(ctx),
+             ControlsPage(ctx), ClipboardPage(ctx), TranslatePage(ctx)]
     ctx.pages = {p.key: p for p in pages}
     P = ctx.pages
 
