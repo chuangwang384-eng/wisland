@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """宠物页面：能建起来、能显示状态、喂食后能刷新（离屏，不开窗口）。"""
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -36,3 +37,11 @@ def test_page_refreshes_after_feed(ctx):
     page.refresh()
     assert page.xp_label.text() == "经验 1 / 15"
     assert page.log_rows[0].text().startswith("完成待办")
+
+
+def test_page_survives_bad_log_timestamp(ctx, tmp_path):
+    (tmp_path / "pet.json").write_text(json.dumps({"xp": 5, "log": [{"src": "todo", "at": "oops"}]}),
+                                       encoding="utf-8")
+    page = PetPage(SimpleNamespace(pet=pet_mod.PetService()))
+    assert page.xp_label.text() == "经验 5 / 15"
+    assert [r.text() for r in page.log_rows] == [""] * 5

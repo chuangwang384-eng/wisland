@@ -55,7 +55,7 @@ DEFAULTS: dict = {
     },
     "github": {
         "token": "",           # 可选：GitHub 个人访问令牌，搜索配额从 10 次/分钟提到 30 次/分钟
-        "query": "stars:>100",  # 候选仓库的搜索条件（GitHub 搜索语法）
+        "query": "stars:>500 fork:false archived:false mirror:false size:>100",  # 候选仓库的搜索条件（GitHub 搜索语法）
     },
     "brightness": {"twinkle": ""},   # 留空 = 直接用 DDC/CI / WMI（便携版 Twinkle 每次调用都会弹"安装中"）
     "clash": {

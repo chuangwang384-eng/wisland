@@ -381,7 +381,7 @@ def main():
             stay["sec"] += time.monotonic() - stay["since"]
             stay["since"] = time.monotonic()
         if stay["sec"] >= 600.0:
-            stay["sec"] = 0.0
+            stay["sec"] -= 600.0
             feed("stay")
         sync_pet()
 

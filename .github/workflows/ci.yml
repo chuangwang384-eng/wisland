@@ -15,7 +15,7 @@ jobs:
           python-version: "3.12"
 
       - name: 安装依赖
-        # 测试只碰纯逻辑模块（QtCore + httpx），不装 pycaw / winrt 那些运行时依赖
+        # 测试不联网也不弹窗口，但会离屏构造 QApplication 渲染宠物页（Qt Core / Gui / Widgets 都在 Essentials 里），不装 pycaw / winrt 那些运行时依赖
         run: |
           python -m pip install -U pip --no-cache-dir
           pip install --no-cache-dir PySide6-Essentials httpx pytest

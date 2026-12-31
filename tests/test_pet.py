@@ -95,6 +95,13 @@ def test_bad_field_types_do_not_crash(store):
     assert pet_mod.PetService().snapshot(NOW)["xp"] == 0
 
 
+def test_bad_log_timestamp_is_dropped(store):
+    _write(store, xp=5, log=[{"src": "todo", "at": "oops"}, {"src": "translate", "at": NOW}])
+    s = pet_mod.PetService().snapshot(NOW)
+    assert s["xp"] == 5
+    assert s["log"] == [{"src": "translate", "at": NOW}]
+
+
 def test_save_roundtrip(store):
     svc = pet_mod.PetService()
     svc.feed("translate", NOW)

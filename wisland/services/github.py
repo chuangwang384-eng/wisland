@@ -254,7 +254,7 @@ class GitHubService(QtCore.QObject):
             return self._client
 
     def _fetch_pool(self) -> list[dict]:
-        query = str(cfg.get("github.query") or "stars:>100").strip()
+        query = str(cfg.get("github.query") or "stars:>500 fork:false archived:false mirror:false size:>100").strip()
         token = str(cfg.get("github.token") or "").strip()
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         items: list = []

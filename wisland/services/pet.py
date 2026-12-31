@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from datetime import date
@@ -46,6 +47,23 @@ def decayed(satiety: float, fed_at: float, now: float) -> float:
 
 def _day(now: float) -> str:
     return date.fromtimestamp(now).isoformat()
+
+
+def _clean_log(raw) -> list[dict]:
+    """喂食记录只留 src 和时间戳都是好值的条目，其余丢掉。"""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for x in raw:
+        if not isinstance(x, dict) or not x.get("src"):
+            continue
+        try:
+            at = float(x.get("at"))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(at):
+            out.append({"src": str(x["src"]), "at": at})
+    return out[:LOG_MAX]
 
 
 class PetService(QtCore.QObject):
@@ -109,8 +127,8 @@ class PetService(QtCore.QObject):
                 "satiety": min(100.0, max(0.0, float(d.get("satiety", 100.0) or 0.0))),
                 "fed_at": float(d.get("fed_at") or now),
                 "born": float(d.get("born") or now),
-                "log": [x for x in (d.get("log") or [])
-                        if isinstance(x, dict) and x.get("src")][:LOG_MAX],
+                # at 必须是数值：页面会直接喂给 time.localtime，坏值在这里就丢掉
+                "log": _clean_log(d.get("log")),
             }
             self._d.update(filled)
         except Exception:  # noqa: BLE001  坏文件 / 坏字段都不该让启动崩掉
